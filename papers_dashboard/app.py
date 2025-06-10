@@ -6,7 +6,8 @@ import pandas as pd
 import sqlite3
 import json
 import matplotlib.pyplot as plt
-from st_aggrid import AgGrid, GridOptionsBuilder, JsCode
+import networkx as nx
+from pyvis.network import Network
 
 # ——————————————————————————————————————————
 # 1) Database connection & global variables
@@ -34,6 +35,38 @@ conn = get_connection()
 # Compute total_papers once, so every page can reference it
 total_papers = int(pd.read_sql("SELECT COUNT(*) AS c FROM papers;", conn)["c"].iloc[0])
 
+@st.cache_data(ttl=24*3600)
+def load_edges(table):
+    conn = sqlite3.connect(DB_PATH)
+    df   = pd.read_sql(f"SELECT * FROM {table};", conn)
+    conn.close()
+    return df
+
+@st.cache_data(ttl=24*3600)
+def load_titles():
+    conn = sqlite3.connect(DB_PATH)
+    df   = pd.read_sql("SELECT doi, title FROM papers;", conn)
+    conn.close()
+    return dict(zip(df["doi"], df["title"]))
+
+def render_pyvis(df, directed=True, score_col=None):
+    G = nx.DiGraph() if directed else nx.Graph()
+    if score_col:
+        for _, r in df.iterrows():
+            a, b, s = r["paper_a_doi"], r["paper_b_doi"], r[score_col]
+            G.add_edge(a, b, weight=s)
+    else:
+        for _, r in df.iterrows():
+            G.add_edge(r["source_doi"], r["target_doi"])
+
+    titles = load_titles()
+    for n in G.nodes():
+        G.nodes[n]["label"] = titles.get(n, n)
+
+    net = Network(height="600px", width="100%", directed=directed)
+    net.from_nx(G)
+    net.toggle_physics(True)
+    return net.generate_html()
 
 # ——————————————————————————————————————————
 # 2) Normalization helpers
@@ -174,7 +207,55 @@ choice = st.sidebar.radio("Go to", menu)
 # 4) Overview Page
 # ========================================================
 if choice == "Overview":
-    st.title("Overview: Child/Multilingual ASR Papers (2015–2025)")
+    st.title("Overview: Paper Relationships")
+
+    # — embed your three iframes first —
+    st.subheader("OpenKnowledgeMaps: Children ASR")
+    html(
+        """<iframe width="100%" height="500"
+              src="https://openknowledgemaps.org/map/e52cfc3554c5ceaae301e7af0f607164?embed=true"
+              allow="clipboard-write; self https://openknowledgemaps.org/;"></iframe>""",
+        height=520
+    )
+
+    st.subheader("OpenKnowledgeMaps: Multilingual ASR")
+    html(
+        """<iframe width="100%" height="500"
+              src="https://openknowledgemaps.org/map/24263ec06a3c51833bd40553b1250385?embed=true"
+              allow="clipboard-write; self https://openknowledgemaps.org/;"></iframe>""",
+        height=520
+    )
+
+    st.subheader("Connected Papers (seed paper)")
+    # link plus embedded frame
+    st.markdown(
+        "[View on ConnectedPapers ↗]"
+        "(https://www.connectedpapers.com/main/"
+        "cbb3304e109ab1a610dc629fbdeeefe9b45eaafe/graph)\n\n"
+    )
+    html(
+        """<iframe width="100%" height="600"
+              src="https://www.connectedpapers.com/main/"
+              "cbb3304e109ab1a610dc629fbdeeefe9b45eaafe/graph?embed=true"
+              allow="clipboard-write;"></iframe>""",
+        height=620
+    )
+
+    # (Commented out until you run the pipelines:)
+    # df_cit = load_edges("citation_edges")
+    # st.subheader("Citation Graph")
+    # … 
+
+    # df_sim = load_edges("similarity_edges")
+    # st.subheader("Similarity Graph")
+    # …
+
+
+# ========================================================
+# 5) Charts Page (All Charts Together)
+# ========================================================
+elif choice == "Charts":
+    st.title("Charts: Child/Multilingual ASR Papers")
 
     # 4.1) Papers per Year
     df_year = pd.read_sql("SELECT year FROM papers;", conn)
@@ -334,108 +415,6 @@ if choice == "Overview":
     st.pyplot(fig)
     st.caption(f"⚠️ {missing_j} papers have unknown journal.")
 
-
-# ========================================================
-# 5) Charts Page (All Charts Together)
-# ========================================================
-elif choice == "Charts":
-    st.title("All Charts & Distributions")
-
-    # (1) Papers per Year
-    st.subheader("Papers per Year")
-    df_year = pd.read_sql("SELECT year FROM papers;", conn)
-    missing_year = df_year["year"].isna().sum()
-    valid_year = df_year.dropna(subset=["year"])["year"].astype(int)
-    counts_year = valid_year.value_counts().sort_index()
-    st.bar_chart(counts_year)
-    st.caption(f"⚠️ {missing_year} of {total_papers} papers have an unknown year.")
-
-    # (2) Citation Count
-    st.subheader("Citation Count Distribution")
-
-    # Load the raw citation_count column
-    df_cite = pd.read_sql("SELECT citation_count FROM papers;", conn)
-    
-    # Compute how many are missing
-    missing_cite = df_cite["citation_count"].isna().sum()
-
-    # Cast to int for the valid ones
-    valid_cite = df_cite["citation_count"].dropna().astype(int)
-
-    # Binned citation counts:
-    bins = [0,10,50,100,500,1000,float("inf")]
-    labels = ["1–10","11–50","51–100","101–500","501–1000",">1000"]
-    df_cite["bucket"] = pd.cut(valid_cite, bins=bins, labels=labels, right=True)
-    counts_cite = df_cite["bucket"].value_counts().reindex(labels, fill_value=0)
-    fig_cite2, ax_cite2 = plt.subplots()
-    ax_cite2.bar(counts_cite.index.astype(str), counts_cite.values)
-    ax_cite2.set_xlabel("Citation Count")
-    ax_cite2.set_ylabel("# of Papers")
-    ax_cite2.set_xticks(range(len(counts_cite)))
-    ax_cite2.set_xticklabels(counts_cite.index.astype(str), rotation=45, ha="right")
-    st.pyplot(fig_cite2)
-    st.caption(f"⚠️ {missing_cite} of {total_papers} papers have unknown citation counts.")
-
-    # (3) Papers per Author (Top 10)
-    st.subheader("Papers per Author (Top 10)")
-
-    df_auth = pd.read_sql("SELECT authors FROM papers;", conn)
-
-    # Normalize any “none none” or blank to None
-    df_auth["authors_clean"] = df_auth["authors"].apply(
-        lambda a: a if isinstance(a, str) and a.strip() and a.lower() != "none none" else None
-    )
-
-    # Count missing
-    missing_authors = df_auth["authors_clean"].isna().sum()
-
-    # Flatten into one list of author names
-    all_authors = []
-    for a in df_auth["authors_clean"].dropna():
-        all_authors += [name.strip() for name in a.split(";") if name.strip()]
-
-    # Compute frequencies and take top 10
-    author_counts = pd.Series(all_authors).value_counts()
-    top_authors = author_counts.head(10)
-
-    st.subheader("Number of Papers per Author (Top 10)")
-    fig_auth, ax_auth = plt.subplots()
-    ax_auth.barh(top_authors.index, top_authors.values)
-    ax_auth.invert_yaxis()
-    ax_auth.set_xlabel("Number of Papers")
-    ax_auth.set_ylabel("Author")
-    st.pyplot(fig_auth)
-
-    st.caption(f"Top 10 authors out of {total_papers} papers.")
-    st.caption(f"⚠️ {missing_authors} papers have unknown authors.")
-
-
-    # (4) Papers by Genre
-    st.subheader("Papers by Genre")
-    df_genre_raw = pd.read_sql("SELECT genre FROM papers;", conn)
-    normalized_genres = df_genre_raw["genre"].apply(lambda g: normalize_genre(g))
-    genre_counts = normalized_genres.value_counts()
-    missing_gen = (df_genre_raw["genre"].isna() | (df_genre_raw["genre"].str.strip() == "")).sum()
-    fig_gen2, ax_gen2 = plt.subplots()
-    ax_gen2.pie(genre_counts.values, labels=genre_counts.index, autopct="%1.1f%%", startangle=90)
-    ax_gen2.axis("equal")
-    st.pyplot(fig_gen2)
-    st.caption(f"⚠️ {missing_gen} of {total_papers} papers have unknown genre.")
-
-    # (5) Papers by Journal (Top 10)
-    st.subheader("Papers by Journal (Top 10)")
-    df_jr_raw = pd.read_sql("SELECT journal FROM papers;", conn)
-    normalized_journal = df_jr_raw["journal"].apply(lambda j: normalize_journal(j))
-    journal_counts = normalized_journal.value_counts().head(10)
-    missing_jr = (df_jr_raw["journal"].isna() | (df_jr_raw["journal"].str.strip() == "")).sum()
-    fig_jr2, ax_jr2 = plt.subplots()
-    ax_jr2.pie(journal_counts.values, labels=journal_counts.index, autopct="%1.1f%%", startangle=90)
-    ax_jr2.axis("equal")
-    st.pyplot(fig_jr2)
-    st.caption(f"⚠️ {missing_jr} of {total_papers} papers have unknown or rare journals.")
-
-
-
 # ========================================================
 # 6) Paper List (Filter & Search) Page
 # ========================================================
@@ -545,89 +524,56 @@ elif choice == "Paper List":
       classes="display stripe hover compact"
     )
 
-    # — CSS to tame dark mode, fix sizes, show sort icons
-    css = """
-    <style>
-    table.dataTable {
-    color: #eee;
-    background: #1c1c1e;
-    border: 1px solid #444;
-    table-layout: fixed;
-    }
-    table.dataTable th, table.dataTable td {
-    padding: 8px 10px !important;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    }
-    table.dataTable th {
-    background: #2c2c2e !important;
-    }
-    table.dataTable th.sorting:after,
-    table.dataTable th.sorting_asc:after,
-    table.dataTable th.sorting_desc:after {
-    color: #999;
-    }
-    table.dataTable tr {
-    height: 48px;
-    }
-    table.compact th, table.compact td {
-    padding: 4px 6px !important;
-    }
-    </style>
-    """
+    html_string = """
+<style>
+table.dataTable {
+  color: #eee;
+  background: #1c1c1e;
+  border: 1px solid #444;
+  table-layout: fixed;
+}
+table.dataTable th, table.dataTable td {
+  padding: 8px 10px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+table.dataTable th {
+  background: #2c2c2e !important;
+}
+table.compact th, table.compact td {
+  padding: 4px 6px !important;
+}
+table.dataTable tr {
+  height: 60px !important;
+  font-size: 0.95rem !important;
+}
+</style>
 
-    html_string = f"""
-    <style>
-    /* dark mode & fixed layout */
-    table.dataTable {{
-    color: #eee;
-    background: #1c1c1e;
-    border: 1px solid #444;
-    table-layout: fixed;
-    }}
-    table.dataTable th, table.dataTable td {{
-    padding: 8px 10px !important;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    }}
-    table.dataTable th {{ background: #2c2c2e !important }}
-    table.dataTable tr {{ height: 48px }}
-    </style>
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.4/css/jquery.dataTables.min.css"/>
+<link rel="stylesheet" href="https://cdn.datatables.net/searchbuilder/1.4.2/css/searchBuilder.dataTables.min.css"/>
 
-    <link 
-    rel="stylesheet" 
-    href="https://cdn.datatables.net/1.13.4/css/jquery.dataTables.min.css"/>
-    <link 
-    rel="stylesheet" 
-    href="https://cdn.datatables.net/searchbuilder/1.4.2/css/searchBuilder.dataTables.min.css"/>
+<script src="https://code.jquery.com/jquery-3.5.1.js"></script>
+<script src="https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/searchbuilder/1.4.2/js/dataTables.searchBuilder.min.js"></script>
 
-    <script src="https://code.jquery.com/jquery-3.5.1.js"></script>
-    <script 
-    src="https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js"></script>
-    <script 
-    src="https://cdn.datatables.net/searchbuilder/1.4.2/js/dataTables.searchBuilder.min.js"></script>
-
-    {html_table}
-
-    <script>
-    $(document).ready(function() {{
-    $('#papers').DataTable({{
-        ordering: true,
-        pageLength: 25,
-        lengthMenu: [[25,50,100,-1],[25,50,100,'All']],
-        autoWidth: false,
-        scrollX: true,
-        dom: 'QBfrtip',            // Q = SearchBuilder
-        searchBuilder: {{
-        columns: [1,2,4,5]       // apply filter UI to Genre, Authors, Publisher, Journal
-        }}
-    }});
-    }});
-    </script>
-    """
+""" + html_table + """
+<script>
+$(document).ready(function() {
+  $('#papers').DataTable({
+    ordering:  true,
+    pageLength: 25,
+    lengthMenu: [[25,50,100,-1],[25,50,100,'All']],
+    autoWidth:  false,
+    scrollX:    true,
+    dom:        'QBfrtip',
+    searchBuilder: {
+      columns: [1,2,4,5]  // Genre, Authors, Publisher, Journal
+    }
+  });
+});
+</script>
+"""
 
     st.components.v1.html(html_string, height=700, scrolling=True)
-
 
