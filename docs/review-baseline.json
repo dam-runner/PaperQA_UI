@@ -1,0 +1,91 @@
+{
+  "review_date": "2026-12-24",
+  "timezone": "America/Denver",
+  "git_head": "ee760693c07cab0b3ebfc85d552bda54ae4e7ec2",
+  "preexisting_worktree_changes": [
+    "papers_dashboard/app.py (10 insertions, 5 deletions)"
+  ],
+  "method": "Read-only repository, distribution metadata, CSV/JSON and SQLite audit; AST parsing; isolated settings function with stubs; actual SQL importer with an in-memory database. No live Zotero, model, embedding, or UI calls.",
+  "database": {
+    "path": "papers_dashboard/asr_papers.db",
+    "quick_check": "ok",
+    "tables": [
+      "papers",
+      "sqlite_sequence"
+    ],
+    "counts": {
+      "rows": 115,
+      "missing_doi": 32,
+      "missing_abstract": 36,
+      "missing_year": 8,
+      "missing_citation_count": 45,
+      "zero_citation_count": 1,
+      "minimum_year": 1985,
+      "maximum_year": 2025
+    }
+  },
+  "zotero_csv": {
+    "records": 116,
+    "distinct_keys": 116,
+    "distinct_titles": 115,
+    "records_with_doi": 64,
+    "records_with_file_attachment_entries": 106,
+    "records_with_link_attachment_entries": 68
+  },
+  "configured_pdf_directory": {
+    "exists": true,
+    "top_level_pdf_file_count": 105,
+    "recursive_pdf_file_count": 117,
+    "top_level_pdf_basenames_in_root_metadata": 105,
+    "unique_document_count": "not established",
+    "note": "Path omitted to keep local machine configuration out of the report."
+  },
+  "installed_venv_package_metadata": {
+    "aiohttp": "3.12.4",
+    "litellm": "1.71.2",
+    "matplotlib": "3.10.3",
+    "networkx": "3.5",
+    "pandas": "2.2.3",
+    "paper-qa": "5.21.0",
+    "pydantic": "2.11.5",
+    "python-dotenv": "1.1.0",
+    "pyvis": "0.3.2",
+    "rapidfuzz": "3.13.0",
+    "requests": "2.32.3",
+    "streamlit": "1.45.1"
+  },
+  "interpreters": {
+    "default_python_version": "3.12.7",
+    "venv_configured_python_version": "3.13.0",
+    "venv_execution": "Access denied while resolving the configured base executable in this session; runtime not verified."
+  },
+  "offline_checks": {
+    "python_sources_parsed": 11,
+    "python_syntax_failures": 0,
+    "custom_settings_first_construction": "NameError: settings is not defined",
+    "preset_setting_name_in_installed_settings_schema": false,
+    "actual_importer_in_memory_first_run_rows": 115,
+    "actual_importer_in_memory_second_run_rows": 147
+  },
+  "file_sha256": {
+    "app.py": "2f31387c2ee30d2fe47c79aabb96e9a1a182fc20b352f400ebabeac9ca6fb51b",
+    "papers_dashboard/app.py": "d2c3acb0bd1881cda96802ba42d8b90ff9e4fa5e6be2a863447fcf98d4f1a19b",
+    "requirements.txt": "2906a356a9ec5a520f08acc5ed3f4ffb771a092f28135bcffd514e333d0e4048",
+    "robust_ingestion.py": "f1186a3a8fa500d2dc7f5e503bb79393494cc81393400fa2b7802b5964b729ac",
+    "ingest_from_zotero.py": "1dad8d442e3d4832323beaf694e5fd13c471376efa000fb967fe4ba433371b59",
+    "load_json_to_sqlite.py": "4843e800fa9383f6b1952c3c11d9cd211477d9a9facacda945d262e27a2cfc7b",
+    "zotero.csv": "953a5f961e077d966af9cb7849f616dcd2f92e501d8b979d6dd221239b346c5f",
+    "metadata.json": "4d3671fc5a02b18079f837c7687773e027122aed550d5affd445bda4b909955d",
+    "metadata_trimmed.json": "ba5f7849f3adb1d11cf5c125f3b5dcc11bc548510c54f9bb5e9485164b5e7843",
+    "papers_dashboard/asr_papers.db": "4447bb451a29324ae99e097980940b49c6deca774758a3ac028d8ee5ab08f861"
+  },
+  "upstream_paperqa": {
+    "installed_and_pinned_version": "5.21.0",
+    "latest_published_version_observed": "2026.8.12",
+    "latest_release_date": "2026-08-12",
+    "sources": [
+      "https://pypi.org/project/paper-qa/",
+      "https://github.com/Future-House/paper-qa/releases/tag/v2026.08.12"
+    ]
+  }
+}

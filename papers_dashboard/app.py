@@ -227,19 +227,24 @@ if choice == "Overview":
     )
 
     st.subheader("Connected Papers (seed paper)")
-    # link plus embedded frame
     st.markdown(
         "[View on ConnectedPapers ↗]"
         "(https://www.connectedpapers.com/main/"
         "cbb3304e109ab1a610dc629fbdeeefe9b45eaafe/graph)\n\n"
     )
     html(
-        """<iframe width="100%" height="600"
-              src="https://www.connectedpapers.com/main/"
-              "cbb3304e109ab1a610dc629fbdeeefe9b45eaafe/graph?embed=true"
-              allow="clipboard-write;"></iframe>""",
+        """
+        <iframe
+        width="100%" height="600"
+        src="https://www.connectedpapers.com/main/
+            cbb3304e109ab1a610dc629fbdeeefe9b45eaafe/graph?embed=true"
+        allow="clipboard-write; clipboard-read; web-share; fullscreen"
+        style="border:none;"
+        ></iframe>
+        """,
         height=620
     )
+
 
     # (Commented out until you run the pipelines:)
     # df_cit = load_edges("citation_edges")
