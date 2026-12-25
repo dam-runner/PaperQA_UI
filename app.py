@@ -2,35 +2,27 @@ import os
 import logging
 import json
 import time
-from time import sleep
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 import streamlit as st
-import requests
 
 from paperqa import Settings, ask
-from pydantic import BaseModel
 
 # ————————— Configuration —————————
-load_dotenv()
+ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
-PAPERS_PATH   = os.path.abspath(os.getenv("PAPERS_PATH", "papers/"))
+papers_path = Path(os.path.expandvars(os.getenv("PAPERS_PATH", "papers/"))).expanduser()
+PAPERS_PATH = str((ROOT / papers_path).resolve())
 
 if not OPENAI_API_KEY:
     raise RuntimeError("Missing OPENAI_API_KEY in environment")
 if not os.path.isdir(PAPERS_PATH):
     raise FileNotFoundError(f"PAPERS_PATH not found: {PAPERS_PATH}")
 
-# Pricing (per-token rates)
-PRICING = {
-    "gpt-4o-mini":  {"prompt": 0.15/1e6, "completion": 0.60/1e6},
-    "gpt-4.1-mini": {"prompt": 0.40/1e6, "completion": 1.60/1e6},
-    "gpt-4.1-nano": {"prompt": 0.10/1e6, "completion": 0.40/1e6},
-}
-
 # ————————— Logging —————————
-import logging
 
 logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(message)s")
@@ -51,77 +43,52 @@ PRESETS = ["high_quality", "fast", "wikicrow", "contracrow", "debug", "Custom"]
 selected = st.sidebar.selectbox("Preset Profile", PRESETS)
 
 def build_settings():
-    # Common settings
-    common = {
-        "openai_api_key": OPENAI_API_KEY,
-        "paper_directory": PAPERS_PATH
-    }
     if selected != "Custom":
-        return Settings(**common, setting_name=selected)
+        settings = Settings.from_name(selected)
+        settings.agent.index.paper_directory = PAPERS_PATH
+        return settings
     # Custom sliders
+    chunk_size = st.sidebar.number_input("Chunk Size (characters)", 500, 5000, 2250, 250)
     custom = {
-        "temperature": st.sidebar.slider("Answer Temp", 0.0, 1.0, 0.0, 0.05),
-        "summary_temperature": st.sidebar.slider("RCS Temp", 0.0, 1.0, 0.0, 0.05),
+        "temperature": st.sidebar.slider("Temperature", 0.0, 1.0, 0.0, 0.05),
         "parsing": {
-            "chunk_size":      st.sidebar.number_input("Chunk Size", 500, 5000, 2250, 250),
-            "overlap":         st.sidebar.number_input("Overlap",    0, 1000, 200, 50),
-            "chunking_algorithm": st.sidebar.selectbox("Chunk Algo", ["simple_overlap","sections"])
+            "chunk_size": chunk_size,
+            "overlap": st.sidebar.number_input("Overlap (characters)", 0, min(1000, chunk_size - 1), 200, 50),
         },
         "answer": {
             "evidence_k":                st.sidebar.number_input("Evidence k",1,50,30),
             "answer_max_sources":        st.sidebar.number_input("Max Sources",1,20,5),
             "evidence_detailed_citations": st.sidebar.checkbox("Detailed Citations", True),
-            "evidence_summary_length":   st.sidebar.slider("Summary Length",50,500,200,50)
+            "evidence_summary_length": f"about {st.sidebar.slider('Summary Length (words)', 50, 500, 200, 50)} words"
         },
         "agent": {
             "search_count":            st.sidebar.number_input("Search Count",1,5,1),
             "return_paper_metadata":   st.sidebar.checkbox("Return Metadata", True)
         }
     }
-    common.update(custom)
-
-    settings.verbosity = 1 # Toggling verbosity setting
-
-    return Settings(**common)
+    settings = Settings(**custom)
+    settings.agent.index.paper_directory = PAPERS_PATH
+    return settings
 
 settings = build_settings()
+st.sidebar.caption(
+    f"Answer model: {settings.llm} · Evidence model: {settings.summary_llm} "
+    f"· Embeddings: {settings.embedding}"
+)
+st.sidebar.caption(
+    f"Evidence passages: {settings.answer.evidence_k} · "
+    f"Maximum sources: {settings.answer.answer_max_sources}"
+)
 
 # ————————— Metadata Enrichment (cached) —————————
 @st.cache_data(ttl=24*3600)
 def load_metadata(papers_dir: str):
-    meta_path = "metadata.json"
-    if os.path.exists(meta_path):
-        return json.load(open(meta_path))
-    # one-time Crossref enrichment
-    out = {}
-    for fname in os.listdir(papers_dir):
-        if not fname.endswith(".pdf"):
-            continue
-        title_guess = os.path.splitext(fname)[0]
-        params = {"query.title": title_guess, "rows": 1}
-        mailto = os.getenv("CROSSREF_MAILTO")
-        if mailto:
-            params["mailto"] = mailto
-        try:
-            r = requests.get("https://api.crossref.org/works", params=params, timeout=10)
-            r.raise_for_status()
-            items = r.json().get("message",{}).get("items",[])
-            if items:
-                item = items[0]
-                out[fname] = {
-                    "title": (item.get("title") or [""])[0],
-                    "authors": [f"{a.get('given','')} {a.get('family','')}".strip()
-                                for a in item.get("author",[])],
-                    "year": item.get("issued",{}).get("date-parts",[[None]])[0][0]
-                }
-            else:
-                out[fname] = {"title": title_guess}
-        except Exception:
-            out[fname] = {"title": title_guess}
-        sleep(1)
-    with open(meta_path, "w") as f:
-        json.dump(out, f, indent=2)
-    return out
+    meta_path = ROOT / "metadata.json"
+    if meta_path.exists():
+        with meta_path.open(encoding="utf-8-sig") as source:
+            return json.load(source)
+    # Enrichment belongs in an explicit pipeline, not in application startup.
+    return {path.name: {"title": path.stem} for path in Path(papers_dir).glob("*.pdf")}
 
 metadata_map = load_metadata(PAPERS_PATH)
 st.session_state.metadata_map = metadata_map

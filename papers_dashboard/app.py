@@ -6,13 +6,16 @@ import pandas as pd
 import sqlite3
 import json
 import matplotlib.pyplot as plt
-import networkx as nx
-from pyvis.network import Network
+from contextlib import closing
+from pathlib import Path
+from html import escape
+from urllib.parse import urlsplit
 
 # ——————————————————————————————————————————
 # 1) Database connection & global variables
 # ——————————————————————————————————————————
-DB_PATH = "asr_papers.db"
+DB_PATH = Path(__file__).resolve().with_name("asr_papers.db")
+DB_URI = DB_PATH.as_uri() + "?mode=ro"
 
 # Config Settings
 st.set_page_config(
@@ -25,31 +28,46 @@ st.set_page_config(
 #st.sidebar.write("Interpreter:", sys.executable)
 
 @st.cache_resource
-def get_connection():
+def get_connection(database_uri):
     """Return a cached connection to the SQLite database."""
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    conn = sqlite3.connect(database_uri, uri=True, check_same_thread=False)
+    try:
+        conn.execute("SELECT 1 FROM papers LIMIT 1")
+    except sqlite3.Error:
+        conn.close()
+        raise
     return conn
 
-conn = get_connection()
+try:
+    conn = get_connection(DB_URI)
+except sqlite3.Error:
+    st.error("The papers database is missing or invalid. Run load_json_to_sqlite.py from the project root.")
+    st.stop()
 
 # Compute total_papers once, so every page can reference it
 total_papers = int(pd.read_sql("SELECT COUNT(*) AS c FROM papers;", conn)["c"].iloc[0])
+if total_papers == 0:
+    st.info("No papers have been imported. Run load_json_to_sqlite.py to populate the library.")
+    st.stop()
 
 @st.cache_data(ttl=24*3600)
 def load_edges(table):
-    conn = sqlite3.connect(DB_PATH)
-    df   = pd.read_sql(f"SELECT * FROM {table};", conn)
-    conn.close()
-    return df
+    if table not in {"citation_edges", "similarity_edges"}:
+        raise ValueError("Unknown edge table")
+    with closing(sqlite3.connect(DB_URI, uri=True)) as edge_conn:
+        return pd.read_sql(f"SELECT * FROM {table};", edge_conn)
 
 @st.cache_data(ttl=24*3600)
 def load_titles():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_URI, uri=True)
     df   = pd.read_sql("SELECT doi, title FROM papers;", conn)
     conn.close()
     return dict(zip(df["doi"], df["title"]))
 
 def render_pyvis(df, directed=True, score_col=None):
+    import networkx as nx
+    from pyvis.network import Network
+
     G = nx.DiGraph() if directed else nx.Graph()
     if score_col:
         for _, r in df.iterrows():
@@ -273,16 +291,16 @@ elif choice == "Charts":
     st.caption(f"⚠️ {missing_year_count} of {total_papers} papers have an unknown year.")
 
     # 4.2) Citation Count Distribution
-    bins = [0, 10, 50, 100, 500, 1000, float("inf")]
-    labels = ["1–10", "11–50", "51–100", "101–500", "501–1000", ">1000"]
-    df_cite = pd.read_sql("SELECT citation_count FROM papers WHERE citation_count IS NOT NULL;", conn)
+    bins = [-1, 0, 10, 50, 100, 500, 1000, float("inf")]
+    labels = ["0", "1–10", "11–50", "51–100", "101–500", "501–1000", ">1000"]
+    df_cite = pd.read_sql("SELECT citation_count FROM papers;", conn)
     df_cite["bucket"] = pd.cut(df_cite["citation_count"], bins=bins, labels=labels, right=True)
     counts = df_cite["bucket"].value_counts().reindex(labels, fill_value=0)
     fig, ax = plt.subplots()
     ax.bar(counts.index, counts.values)
     ax.set_xlabel("Citation Count Range")
     ax.set_ylabel("Number of Papers")
-    ax.set_xticklabels(counts.index, rotation=45, ha="right")
+    ax.tick_params(axis="x", labelrotation=45)
     st.pyplot(fig)
     st.caption(f"⚠️ {df_cite['citation_count'].isna().sum()} papers missing citation_count.")
 
@@ -334,12 +352,10 @@ elif choice == "Charts":
 
     df_auth = pd.read_sql("SELECT authors, citation_count FROM papers;", conn)
 
-    # ensure citation_count is integer
-    df_auth["citation_count"] = (
-        df_auth["citation_count"]
-        .fillna(0)
-        .astype(int)
-    )
+    missing_citations = int(df_auth["citation_count"].isna().sum())
+    # Sum known counts only; unknown does not mean zero citations.
+    df_auth = df_auth.dropna(subset=["citation_count"])
+    df_auth["citation_count"] = df_auth["citation_count"].astype(int)
 
     # safe author-cleaning function
     def clean_author(a):
@@ -358,7 +374,7 @@ elif choice == "Charts":
 
     # count how many rows became missing
     missing_authors = df_auth["authors_clean"].isna().sum()
-    total_papers    = df_auth.shape[0]
+    papers_with_counts = df_auth.shape[0]
 
     # build a list of (author, citations) pairs
     author_cits = []
@@ -388,7 +404,10 @@ elif choice == "Charts":
     ax.xaxis.set_major_formatter(plt.FuncFormatter(lambda x, _: f"{int(x)}"))
     st.pyplot(fig)
 
-    st.caption(f"Excludes {missing_authors} out of {total_papers} papers with unknown authors.")
+    st.caption(
+        f"Excludes {missing_citations} papers with unknown citation counts and "
+        f"{missing_authors} of {papers_with_counts} remaining papers with unknown authors."
+    )
 
 
     # 4.5) Papers by Genre
@@ -430,13 +449,20 @@ elif choice == "Paper List":
     st.sidebar.header("Filter Papers")
     search_kw = st.sidebar.text_input("Search abstracts for keyword").strip()
 
-    year_min = int(pd.read_sql("SELECT MIN(year) AS min_y FROM papers;", conn)["min_y"].iloc[0] or 2015)
-    year_max = int(pd.read_sql("SELECT MAX(year) AS max_y FROM papers;", conn)["max_y"].iloc[0] or 2025)
-    selected_years = st.sidebar.slider(
-        "Publication Year Range",
-        min_value=year_min, max_value=year_max,
-        value=(year_min, year_max)
-    )
+    year_min, year_max = conn.execute("SELECT MIN(year), MAX(year) FROM papers").fetchone()
+    selected_years = None
+    if year_min is not None:
+        selected_years = (int(year_min), int(year_max))
+        if year_min < year_max:
+            selected_years = st.sidebar.slider(
+                "Publication Year Range", min_value=int(year_min), max_value=int(year_max),
+                value=selected_years,
+            )
+        else:
+            st.sidebar.caption(f"Publication year: {year_min}")
+    else:
+        st.sidebar.caption("No publication years recorded.")
+    include_unknown_year = st.sidebar.checkbox("Include papers with unknown year", value=True)
 
     raw_genres   = pd.read_sql("SELECT DISTINCT genre FROM papers;", conn)["genre"].fillna("").tolist()
     norm_genres  = sorted({normalize_genre(g) for g in raw_genres})
@@ -446,15 +472,20 @@ elif choice == "Paper List":
     norm_journals= sorted({normalize_journal(j) for j in raw_journals})
     sel_journals = st.sidebar.multiselect("Journal", options=norm_journals, default=norm_journals)
 
-    raw_pubs     = pd.read_sql("SELECT DISTINCT publisher FROM papers;", conn)["publisher"].fillna("").tolist()
+    raw_pubs     = pd.read_sql("SELECT DISTINCT publisher FROM papers;", conn)["publisher"].fillna("Unknown").replace("", "Unknown").tolist()
     norm_pubs    = sorted(set(raw_pubs))
     sel_pubs     = st.sidebar.multiselect("Publisher", options=norm_pubs, default=norm_pubs)
 
     # ─── Load & Filter Data ─────────────────────────────────────
-    df_all = pd.read_sql(
-        "SELECT * FROM papers WHERE year BETWEEN ? AND ?", conn, params=selected_years
-    )
-    df_all["citation_count"] = df_all["citation_count"].fillna(0).astype(int)
+    if selected_years is None:
+        query = "SELECT * FROM papers" if include_unknown_year else "SELECT * FROM papers WHERE year IS NOT NULL"
+        df_all = pd.read_sql(query, conn)
+    else:
+        df_all = pd.read_sql(
+            "SELECT * FROM papers WHERE year BETWEEN ? AND ? OR (? AND year IS NULL)",
+            conn, params=(*selected_years, include_unknown_year),
+        )
+    df_all["publisher_norm"] = df_all["publisher"].fillna("Unknown").replace("", "Unknown")
     df_all["genre_norm"]   = df_all["genre"].apply(normalize_genre)
     df_all["journal_norm"] = df_all["journal"].apply(normalize_journal)
 
@@ -463,12 +494,11 @@ elif choice == "Paper List":
     if set(sel_journals) != set(norm_journals):
         df_all = df_all[df_all["journal_norm"].isin(sel_journals)]
     if set(sel_pubs) != set(norm_pubs):
-        df_all = df_all[df_all["publisher"].isin(sel_pubs)]
+        df_all = df_all[df_all["publisher_norm"].isin(sel_pubs)]
     if search_kw:
         df_all = df_all[df_all["abstract"]
                         .fillna("")
-                        .str.lower()
-                        .str.contains(search_kw.lower())]
+                        .str.contains(search_kw, case=False, regex=False, na=False)]
 
     # ─── Prepare Display DataFrame ─────────────────────────────
     rename_map = {
@@ -490,34 +520,48 @@ elif choice == "Paper List":
       .rename(columns=rename_map)
       .fillna("")
     )
+    for column in ("Year", "Citations"):
+        df[column] = df[column].apply(lambda value: str(int(value)) if value != "" else "")
+    # Only the explicitly generated links and disclosure markup below are HTML.
+    for column in df.columns.difference(["Link", "PDF", "Abstract"]):
+        df[column] = df[column].map(lambda value: escape(str(value)))
 
     # — clickable 🔗 and PDF anchors
-    df["Link"] = df["Link"].apply(
-      lambda u: f'<a href="{u}" target="_blank">🔗</a>' if u.startswith("http") else ""
-    )
+    def make_link(url, label):
+        if not isinstance(url, str):
+            return ""
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            return ""
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            return ""
+        return f'<a href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer">{label}</a>'
+
+    df["Link"] = df["Link"].apply(lambda url: make_link(url, "🔗"))
     def make_pdfs(cell):
       try:
         arr = json.loads(cell)
-        return " ".join(f'<a href="{u}" target="_blank">PDF</a>' for u in arr if u.startswith("http"))
-      except:
+        return " ".join(make_link(url, "PDF") for url in arr) if isinstance(arr, list) else ""
+      except (TypeError, json.JSONDecodeError):
         return ""
     df["PDF"] = df["PDF"].apply(make_pdfs)
 
     # — wrap abstracts in <details>, hover shows full text
     def wrap_abstract(txt, n=100):
       if not isinstance(txt, str) or len(txt) <= n:
-        return txt or ""
+        return escape(txt) if isinstance(txt, str) else ""
       summary = txt[:n].rsplit(" ",1)[0] + "…"
-      esc = txt.replace('"', '&quot;')
+      esc = escape(txt, quote=True)
       return (
         f'<details title="{esc}">'
-        f'  <summary>{summary}</summary>'
-        f'  <div style="padding:4px 0;">{txt}</div>'
+        f'  <summary>{escape(summary)}</summary>'
+        f'  <div style="padding:4px 0;">{escape(txt)}</div>'
         f'</details>'
       )
     df["Abstract"] = df["Abstract"].apply(wrap_abstract)
 
-    st.write(f"🔍 Found {len(df)} of {len(df_all)} papers matching the filters.")
+    st.write(f"🔍 Found {len(df)} of {total_papers} papers matching the filters.")
     csv = df_all.to_csv(index=False)
     st.download_button("Download current view as CSV", csv, "papers.csv")
 

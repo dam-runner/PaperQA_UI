@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 import sqlite3
+from pathlib import Path
 
-DB = "../asr_papers.db"   # adjust if your working directory differs
+DB = Path(__file__).resolve().parents[1] / "asr_papers.db"
 
 DDL = """
 -- citation_edges: who cites whom

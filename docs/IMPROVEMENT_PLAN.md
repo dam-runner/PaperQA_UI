@@ -1,5 +1,7 @@
 **PaperQA_UI review and improvement plan — 24 December 2026**
 
+Follow-up: the [initial maintenance record](INITIAL_MAINTENANCE.md) documents completed settings, import, path, dashboard, and setup fixes. The findings below describe the original review baseline.
+
 Keep Zotero as the source of truth, retain Streamlit and SQLite, and concentrate development on reliable library querying with inspectable evidence. Evaluate a current PaperQA release behind a small adapter. Before substantial rebuilding, spend one session comparing an existing Zotero assistant against the same research questions. Add automated discovery after the library workflow is dependable.
 
 The main constraint is the connection between a Zotero record, its actual attachment, and the passage supporting an answer. Changing the model alone will not repair that connection.

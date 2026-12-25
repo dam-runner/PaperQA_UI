@@ -1,8 +1,10 @@
 # Virtual environment
 venv/
+.venv/
 .env
 # PDF corpus
 /papers/*.pdf
 # Streamlit cache & logs
 .streamlit/
 __pycache__/
+.ipynb_checkpoints/

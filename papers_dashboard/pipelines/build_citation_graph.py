@@ -1,6 +1,7 @@
 import sqlite3, requests, time
+from pathlib import Path
 
-DB_PATH = "../asr_papers.db"       # relative to this file
+DB_PATH = Path(__file__).resolve().parents[1] / "asr_papers.db"
 API_URL = "https://api.semanticscholar.org/graph/v1/paper/batch"
 HEADERS = {"Accept": "application/json"}
 FIELDS  = ["externalIds", "references.externalIds", "citations.externalIds"]
