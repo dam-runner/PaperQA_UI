@@ -41,6 +41,18 @@ def main():
         print("Prepared registry, UTF-8 manifest and corpus hashes: OK")
     except (OSError, ValueError, KeyError) as error:
         problems.append(f"Prepared sources: {error}. See the prepare_zotero.py command in README.md.")
+    catalog_path = configured_path("ZOTERO_CATALOG_PATH", "data/zotero/catalog.json")
+    if catalog_path.exists():
+        try:
+            import json
+            catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+            for profile in catalog["profiles"].values():
+                registry = SourceRegistry(profile["sources_path"], profile["papers_directory"])
+                with registry.query_guard():
+                    registry.verify_corpus()
+                print(f"Collection {profile['label']}: {len(registry.data['items'])} records, {len(registry.data['files'])} unique PDFs; hashes OK")
+        except (OSError, ValueError, KeyError) as error:
+            problems.append(f"Prepared collection: {error}. Repeat tools/refresh_zotero.py --apply.")
     print(f"PQA_INDEX_DIRECTORY: {indexes}")
     caches = list(indexes.glob("*/files.zip"))
     for cache in caches:

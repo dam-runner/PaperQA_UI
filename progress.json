@@ -1,12 +1,12 @@
 {
   "schema_version": "2.0",
   "project_id": "paperqa-ui",
-  "report_revision": 3,
+  "report_revision": 5,
   "producer": {
     "writer_id": "paperqa-ui-coordinator",
-    "run_id": "run-1c0aa151-33a6-4ef4-a7a5-83c0a8a95c72"
+    "run_id": "run-85e2308f-eb3d-49ea-b9bd-cc4e8eecf0cc"
   },
-  "reported_at": "2026-12-25T22:38:02+00:00",
+  "reported_at": "2026-12-25T23:23:11+00:00",
   "source_as_of": {
     "value": "2026-12-25",
     "precision": "day"
@@ -16,11 +16,11 @@
     "basis": "confirmed"
   },
   "summary": {
-    "text": "Fixed Windows manifest decoding and cache-map truncation; local setup and 34 offline tests pass. Paid API queries remain unverified.",
+    "text": "Implemented read-only collection refresh, per-file index reuse and duplicate review. Prepared Core 170 records/145 PDFs and Related 201/147; 45 offline tests pass. Expanded-scope live answers remain unverified.",
     "basis": "confirmed"
   },
   "next_step": {
-    "text": "Restart Streamlit with UTF-8 mode and try one focused question with the fast preset; initial indexing may incur charges.",
+    "text": "Restart chat and test Core; review duplicate candidates and back up before merging in Zotero. Supply saved-search queries for discovery.",
     "basis": "proposal"
   },
   "decisions_needed": [],
@@ -86,6 +86,72 @@
           "version": "working-tree-from-9d4e5dc",
           "sha256": "03d4e75c29de2d2e604ef9777cf694827f15784dfe93ee3841b7c395a9de2ac7",
           "locator": "docs/MAINTENANCE_LOG.md, 25 December 2026; tools/check_setup.py; tests/test_paperqa_compat.py; full unittest suite (34 passed) and compatibility suite with -X utf8=0 (4 passed)"
+        }
+      ],
+      "facets": {},
+      "supersedes_event_ids": []
+    },
+    {
+      "event_id": "live-query-owner-confirmation-20261225",
+      "date": {
+        "value": "2026-12-25",
+        "precision": "day"
+      },
+      "event_type": "activity",
+      "statement": "Owner reports the app is working effectively with the current PDF dataset. Independent answer-quality evaluation was not performed.",
+      "basis": "user_reported",
+      "evidence": [
+        {
+          "source_id": "owner-report",
+          "version": null,
+          "sha256": null,
+          "locator": "Owner message in this project conversation, 25 December 2026: app is up and working effectively with current PDF dataset."
+        }
+      ],
+      "facets": {},
+      "supersedes_event_ids": []
+    },
+    {
+      "event_id": "library-discovery-assessment-20261225",
+      "date": {
+        "value": "2026-12-25",
+        "precision": "day"
+      },
+      "event_type": "activity",
+      "statement": "Reviewed current index/import behavior and primary provider documentation; recorded expansion/discovery options, costs and recommended implementation order. Identified registry-wide index invalidation as an expansion cost issue. No new features or schedules were implemented.",
+      "basis": "confirmed",
+      "evidence": [
+        {
+          "source_id": "improvement-plan",
+          "version": "working-tree-from-1bf9cff",
+          "sha256": "6b64d49fe55184095b348cdd27d1a37f17abca39521680ff63fd34d2798a45c4",
+          "locator": "docs/IMPROVEMENT_PLAN.md, 25 December follow-up; zotero_sources.py SourceRegistry.configure; installed PaperQA agents/search.py process_file; linked primary API/pricing documentation"
+        }
+      ],
+      "facets": {},
+      "supersedes_event_ids": []
+    },
+    {
+      "event_id": "zotero-collection-refresh-20261225",
+      "date": {
+        "value": "2026-12-25",
+        "precision": "day"
+      },
+      "event_type": "activity",
+      "statement": "Implemented and ran GET-only local Zotero refresh for Core and Related, preserving originals and preparing 145/147 unique PDFs. Added safe unchanged-file index reuse, scope selection and duplicate/attachment review; 45 offline tests passed. No merges, plugin installs, paid model calls or discovery schedules were performed.",
+      "basis": "confirmed",
+      "evidence": [
+        {
+          "source_id": "maintenance-log",
+          "version": "working-tree-from-1bf9cff",
+          "sha256": "c77a646b468c3ae5526d7be8087777b3139010439b353a7f9512890a5244c05e",
+          "locator": "docs/MAINTENANCE_LOG.md, read-only collection refresh entry; tools/refresh_zotero.py --apply --report data/zotero/preview.json; unittest discover -s tests -v (45 passed)"
+        },
+        {
+          "source_id": "local-refresh-report",
+          "version": "zotero-library-version-113",
+          "sha256": "7e90bcbf422ac74e565c3702724e8fea18c90c27e8222abd664a1909cbb1ea07",
+          "locator": "data/zotero/preview.json and preview.md; selected personal-library collections Core Research WU9UKK5N and Related Research H3LZUY4N"
         }
       ],
       "facets": {},

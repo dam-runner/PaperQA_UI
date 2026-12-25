@@ -2,6 +2,8 @@ import os
 import logging
 import time
 import mimetypes
+import json
+from contextlib import nullcontext
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -22,8 +24,6 @@ PAPERS_PATH = str((ROOT / papers_path).resolve())
 
 if not OPENAI_API_KEY:
     raise RuntimeError("Missing OPENAI_API_KEY in environment")
-if not os.path.isdir(PAPERS_PATH):
-    raise FileNotFoundError(f"PAPERS_PATH not found: {PAPERS_PATH}")
 
 # ————————— Logging —————————
 
@@ -44,6 +44,31 @@ st.title("📖 PaperQA2 Research Chat")
 st.sidebar.header("Retrieval Settings")
 PRESETS = ["high_quality", "fast", "wikicrow", "contracrow", "debug", "Custom"]
 selected = st.sidebar.selectbox("Preset Profile", PRESETS)
+
+source_path = ROOT / Path(os.path.expandvars(os.getenv("ZOTERO_SOURCES_PATH", "data/zotero_sources.json"))).expanduser()
+catalog_path = ROOT / Path(os.path.expandvars(os.getenv("ZOTERO_CATALOG_PATH", "data/zotero/catalog.json"))).expanduser()
+if catalog_path.exists():
+    try:
+        catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+        if catalog.get("schema_version") != 1:
+            raise ValueError("Unsupported Zotero collection catalog")
+        profiles = catalog["profiles"]
+        choices = sorted(profiles, key=lambda key: (profiles[key]["label"] != "Core Research", profiles[key]["label"], key))
+        scope = st.sidebar.selectbox("Library scope", choices + ["legacy"],
+            format_func=lambda key: profiles[key]["label"] if key != "legacy" else "Existing PDF folder")
+        if scope != "legacy":
+            PAPERS_PATH = str(Path(profiles[scope]["papers_directory"]).resolve())
+            source_path = Path(profiles[scope]["sources_path"]).resolve()
+    except (ValueError, KeyError, OSError) as error:
+        st.error(f"Prepared Zotero collections unavailable: {error}")
+        st.stop()
+if not os.path.isdir(PAPERS_PATH):
+    st.error(f"PAPERS_PATH not found: {PAPERS_PATH}")
+    st.stop()
+history_scope = str(source_path) + "|" + PAPERS_PATH
+if st.session_state.get("history_scope") != history_scope:
+    st.session_state.history = []
+    st.session_state.history_scope = history_scope
 
 def build_settings():
     if selected != "Custom":
@@ -76,13 +101,16 @@ def build_settings():
 settings = build_settings()
 index_path = Path(os.path.expandvars(os.getenv("PQA_INDEX_DIRECTORY", "data/paperqa_indexes"))).expanduser()
 settings.agent.index.index_directory = (ROOT / index_path).resolve()
-source_path = ROOT / Path(os.getenv("ZOTERO_SOURCES_PATH", "data/zotero_sources.json")).expanduser()
 source_registry = None
 source_error = None
 if source_path.exists():
     try:
         source_registry = SourceRegistry(source_path, PAPERS_PATH)
         source_registry.configure(settings)
+        if source_registry.data.get("collection"):
+            available = {source["item_key"] for source in source_registry.data["sources"].values() if source["sha256"]}
+            st.sidebar.caption(f"{len(source_registry.data['items'])} Zotero records · {len(source_registry.data['files'])} unique PDFs · "
+                               f"{len(set(source_registry.data['items']) - available)} records without available PDFs")
     except (ValueError, KeyError, OSError) as error:
         source_registry = None
         source_error = str(error)
@@ -113,9 +141,10 @@ if st.button("Send") and query:
         try:
             if source_error:
                 raise ValueError(f"Repair prepared sources before querying: {source_error}")
-            if source_registry is not None:
-                source_registry.verify_corpus()
-            resp = ask(query, settings=settings)
+            with source_registry.query_guard() if source_registry is not None else nullcontext():
+                if source_registry is not None:
+                    source_registry.verify_corpus()
+                resp = ask(query, settings=settings)
             sess = resp.session  # PQASession
 
             # 1) Get the answer (formatted if available, else raw)
@@ -167,6 +196,8 @@ for history_index, (q, a, ctx_list, el, cst) in reversed(list(enumerate(st.sessi
                 st.text(context.context)
             if resolved:
                 st.caption(resolved["message"])
+                for match_index, match in enumerate(resolved.get("matching_items", [])):
+                    st.link_button(f"Matching Zotero record {match_index + 1}: {match['title']}", match["item_url"])
                 if resolved["pdf_url"]:
                     st.link_button("Open PDF in Zotero", resolved["pdf_url"])
                     st.code(resolved["pdf_url"], language=None)

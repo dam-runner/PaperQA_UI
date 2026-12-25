@@ -2,6 +2,40 @@
 
 Follow-up: the [initial maintenance record](INITIAL_MAINTENANCE.md) documents settings, import, path, dashboard, and setup fixes. The [maintenance log](MAINTENANCE_LOG.md) covers subsequent Zotero source identity/citation work and coordinator reporting. The findings below describe the original review baseline.
 
+**25 December 2026 follow-up — expand the working app and add discovery**
+
+Subsequent implementation: read-only local-API refresh and separately selectable Core/Related scopes are now implemented, with per-file index reuse and a duplicate/attachment review. Core has 170 records/145 unique available PDFs; Related has 201/147. All 45 offline tests pass. See [maintenance details](MAINTENANCE_LOG.md) and [cleanup guidance](ZOTERO_CLEANUP.md). The discovery inbox remains proposed pending the owner's search queries; the options below record the assessment that preceded this implementation.
+
+The owner reports that live questions now work effectively with the current corpus. This is user-reported success, not an independently measured answer-quality evaluation. Keep the working PaperQA setup for this next slice.
+
+| Library expansion option | Effort / tradeoff | Recommendation |
+| --- | --- | --- |
+| Updated CSV plus a refreshed PDF corpus | Least integration work; manual repeat exports and attachment gathering. `prepare_zotero.py` currently maps an existing corpus; it does not collect newly exported attachments into it. | Good immediate batch-import fallback. |
+| Read-only refresh from Zotero's local API | Modest integration and reconciliation work; Zotero must be running with local access enabled. Provides item/attachment identity, collections and actual attachment locations. | Preferred ongoing workflow; use the existing registry/manifest as the output rather than replacing the answering engine. |
+| A different Zotero assistant/MCP client | Separate setup and evaluation; potentially useful for interactive browsing, but does not itself solve this app's repeatable indexing or scheduled discovery. | Defer a switch while the current answers meet the owner's needs. |
+
+Zotero's [local API](https://www.zotero.org/support/dev/web_api/v3/local_api) supports unauthenticated reads and local attachment-location resolution; no cloud PDF upload is needed to read the desktop library. Cloud-only/missing files still need downloading through Zotero before full-text indexing. Keep a managed corpus of selected PDFs and show missing, metadata-only and failed-to-parse counts. Copying verified attachments into that corpus costs disk space but keeps source files untouched and avoids making PaperQA recursively scan Zotero's internal storage. A complete library metadata catalog can coexist with a smaller explicitly selected full-text corpus. API/version handling must follow the installed Zotero version; do not assume local and Web API versions are interchangeable.
+
+Before a large import, address a concrete cost issue: `SourceRegistry.configure()` includes the **whole registry fingerprint** in the index name. Any changed export/registry selects a fresh index, repeating parsing/embedding work for unchanged files. Preserve snapshot fingerprints for provenance, but separate them from reusable per-document artifacts. Reconcile added, content-changed, metadata-changed, removed and failed files explicitly. The pinned engine's existing-file shortcut checks the file location, so merely freezing the index name would risk stale content/citations. Verify safe reuse with offline change/removal tests before relying on it.
+
+Deduplicate processing by exact content hash while retaining every Zotero identity. Review bibliographic duplicates through Zotero's [Duplicate Items and Merge workflow](https://www.zotero.org/support/duplicate_detection); do not delete duplicate records/files automatically or collapse a preprint and published version because their titles match. Perfect library cleanup need not block importing useful new papers.
+
+| Discovery option | Value / cost | Suggested role |
+| --- | --- | --- |
+| Zotero RSS feeds | Native, little setup; feed coverage and filtering depend on publishers. | Immediate lightweight alerts; [Zotero supports review and save-to-library](https://www.zotero.org/support/feeds). |
+| arXiv API | Narrow date/keyword/category searches; no LLM screening needed. Preprints are not peer-review confirmation and do not cover the whole field. | First source if the inferred child/multilingual ASR focus is still accurate. [API manual](https://info.arxiv.org/help/api/user-manual.html). |
+| OpenAlex API | Broad scholarly search; currently a free key includes $1/day usage and keyword search costs $1 per 1,000 calls. | Preferred complementary source, with local result caching and a request cap. [Pricing](https://help.openalex.org/access/pricing/), [operation costs](https://help.openalex.org/access/example-costs/). |
+| Semantic Scholar API | Keyword/date filtering, citations and related-paper recommendations; shared unauthenticated capacity can throttle, and keys initially have 1 request/second. | Alternative broad source or later seed-paper citation alerts. [API overview](https://webflow.semanticscholar.org/product/api), [search reference](https://api.semanticscholar.org/api-docs/). |
+| Crossref API | Public DOI/publisher metadata, with abstracts when deposited; metadata completeness varies. | Supplement for DOI/metadata checking rather than the sole discovery source. [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/). |
+
+Recommended small discovery feature: a manually invoked saved-search command and reviewable inbox, initially arXiv plus one broader provider. Store query/provider/fetch time, reported publication/submission dates and first-seen date separately; retain original records. Translate search syntax per provider. Cache, paginate, overlap recent windows and periodically backfill to catch delayed indexing; a strict publication-date cutoff can miss late arrivals. Hide exact already-known identifiers, flag uncertain title/version matches, remember accepted/dismissed candidates, and export selected DOI/arXiv identifiers or RIS for Zotero. Do not equate metadata discovery with obtaining a readable full-text PDF. Add scheduling only after the queries and inbox are useful; none was created in this review.
+
+Suggested order: (1) safe index reuse and refresh preview; (2) selected-collection local Zotero refresh with CSV fallback; (3) saved-search inbox with manual Zotero import; (4) optional scheduled runs. Keep first-use indexing separate from question answering, show active scope/counts, retain the working `fast` preset, and save answers/evidence as Markdown for writing. Ordinary metadata discovery should use zero LLM calls; assess parsing, embedding and synthesis costs separately on a sample before indexing the full expanded corpus. Exact corpus costs remain unmeasured.
+
+Inputs still needed: approximate library/PDF counts, collections to include, Zotero version and local-file availability, plus the owner's search queries and preprint preferences. No corpus expansion, dependency upgrade, external search job, Zotero write or schedule was executed in this assessment.
+
+**Original review baseline — 24 December 2026**
+
 Keep Zotero as the source of truth, retain Streamlit and SQLite, and concentrate development on reliable library querying with inspectable evidence. Evaluate a current PaperQA release behind a small adapter. Before substantial rebuilding, spend one session comparing an existing Zotero assistant against the same research questions. Add automated discovery after the library workflow is dependable.
 
 The main constraint is the connection between a Zotero record, its actual attachment, and the passage supporting an answer. Changing the model alone will not repair that connection.

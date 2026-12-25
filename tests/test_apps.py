@@ -27,6 +27,7 @@ class AppTests(unittest.TestCase):
             "OPENAI_API_KEY": "offline-test-placeholder",
             "PAPERS_PATH": str(self.root),
             "ZOTERO_SOURCES_PATH": str(self.root / "sources.json"),
+            "ZOTERO_CATALOG_PATH": str(self.root / "no-catalog.json"),
             "PQA_HOME": str(self.root / "pqa"),
             "PQA_INDEX_DIRECTORY": str(self.root / "indexes"),
             "MPLCONFIGDIR": str(self.root / "matplotlib"),
@@ -147,6 +148,40 @@ class AppTests(unittest.TestCase):
         app.sidebar.number_input[0].set_value(500).run()
         self.assert_healthy(app)
         self.assertLess(app.sidebar.number_input[1].value, 500)
+
+    @unittest.skipUnless(importlib.util.find_spec("paperqa"), "Install PaperQA for citation rendering")
+    def test_collection_scope_is_applied_before_query_and_core_is_default(self):
+        from zotero_local import catalog_records, make_registry, publish_collection
+        source = self.root / "original.pdf"
+        source.write_bytes(b"%PDF-1.4 Synthetic evidence")
+        client = SimpleNamespace(attachment_path=lambda key: source)
+        profiles = {}
+        for key, label in [("COLL0001", "Core Research"), ("COLL0002", "Related Research")]:
+            rows = {"ITEM0001": {"key": "ITEM0001", "data": {"title": label, "itemType": "journalArticle"}},
+                    "ATT00001": {"key": "ATT00001", "data": {"itemType": "attachment", "contentType": "application/pdf", "parentItem": "ITEM0001"}}}
+            directory = self.root / key
+            items, sources = catalog_records(rows, client, {})
+            registry = make_registry(items, sources, directory, {"type": "user", "id": "personal"}, {"key": key, "name": label}, rows)
+            publish_collection(registry, directory, rows)
+            profiles[key] = {"label": label, "papers_directory": str(directory / "papers"), "sources_path": str(directory / "sources.json")}
+        catalog = self.root / "catalog.json"
+        catalog.write_text(json.dumps({"schema_version": 1, "profiles": profiles}), encoding="utf-8")
+        response = SimpleNamespace(session=SimpleNamespace(formatted_answer="A test answer", contexts=[], cost=0.0))
+        with patch.dict(os.environ, {"ZOTERO_CATALOG_PATH": str(catalog)}), patch("paperqa.ask", return_value=response) as ask:
+            app = self.AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+            self.assert_healthy(app)
+            self.assertEqual(app.sidebar.selectbox[1].value, "COLL0001")
+            app.text_input[0].input("Test Core")
+            app.button[0].click().run()
+            self.assert_healthy(app)
+            self.assertEqual(str(ask.call_args.kwargs["settings"].agent.index.paper_directory), profiles["COLL0001"]["papers_directory"])
+            app.sidebar.selectbox[1].set_value("COLL0002").run()
+            self.assert_healthy(app)
+            self.assertFalse(any("Test Core" in element.value for element in app.markdown))
+            app.text_input[0].input("Test Related")
+            app.button[0].click().run()
+            self.assert_healthy(app)
+            self.assertEqual(str(ask.call_args.kwargs["settings"].agent.index.paper_directory), profiles["COLL0002"]["papers_directory"])
 
     @unittest.skipUnless(importlib.util.find_spec("paperqa"), "Install PaperQA for citation rendering")
     def test_chat_renders_verified_attachment_links_and_separates_summary(self):

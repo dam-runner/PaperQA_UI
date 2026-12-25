@@ -1,6 +1,7 @@
 """Read-only Zotero-export identities and content-verified PaperQA citations."""
 
 import csv
+from contextlib import contextmanager, nullcontext
 import hashlib
 import io
 import json
@@ -51,6 +52,42 @@ def citation_text(item):
     return ". ".join(str(value) for value in (
         "; ".join(item["authors"]), item["year"], item["title"], item["doi"],
     ) if value)
+
+
+def manifest_record(relative, file, items, sources):
+    item = items[sources[file["source_ids"][0]]["item_key"]] if len(file["source_ids"]) == 1 else None
+    fallback = file.get("fallback_title", Path(relative).stem)
+    return {
+        "file_location": str(Path(relative)), "docname": file["docname"], "dockey": file["sha256"],
+        "citation": citation_text(item) if item else fallback,
+        "title": item["title"] if item else fallback,
+        "fields_to_overwrite_from_metadata": "",
+    }
+
+
+def materialized_name(file, items, sources):
+    metadata = manifest_record("unused.pdf", file, items, sources)
+    metadata.pop("file_location")
+    digest = hashlib.sha256(json.dumps(metadata, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return f"{file['sha256']}-{digest[:20]}.pdf"
+
+
+@contextmanager
+def corpus_lock(directory):
+    """One refresh/query at a time; a crash leaves a visible lock for inspection."""
+    directory = Path(directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    lock = directory / ".corpus.lock"
+    try:
+        descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        raise ValueError(f"Corpus is busy: {lock}. If a process crashed, stop it before removing this lock.") from None
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+            output.write(str(os.getpid()))
+        yield
+    finally:
+        lock.unlink()
 
 
 def prepare_sources(csv_path, papers_directory, output_path, *, library_type, library_id):
@@ -133,14 +170,7 @@ def prepare_sources(csv_path, papers_directory, output_path, *, library_type, li
     writer = csv.DictWriter(stream, fieldnames=fields, lineterminator="\n")
     writer.writeheader()
     for relative, file in files.items():
-        item = items[sources[file["source_ids"][0]]["item_key"]] if len(file["source_ids"]) == 1 else None
-        writer.writerow({
-            "file_location": str(Path(relative)), "docname": file["docname"], "dockey": file["sha256"],
-            "citation": citation_text(item) if item else Path(relative).stem,
-            "title": item["title"] if item else Path(relative).stem,
-            # The pinned reader parses this as a set; no metadata key can replace identity.
-            "fields_to_overwrite_from_metadata": "",
-        })
+        writer.writerow(manifest_record(relative, file, items, sources))
     manifest_raw = stream.getvalue().encode("utf-8")
     registry = {
         "schema_version": 1, "library": {"type": library_type, "id": library_id},
@@ -169,6 +199,13 @@ class SourceRegistry:
         self.manifest_path = self.path.with_name(name)
         if sha256_file(self.manifest_path) != self.data["manifest_sha256"]:
             raise ValueError("Prepared registry and manifest disagree; prepare them again")
+        if self.data.get("index_policy") == "content-metadata-filenames-v1":
+            for relative, file in self.data["files"].items():
+                if relative != materialized_name(file, self.data["items"], self.data["sources"]):
+                    raise ValueError("Managed corpus filename does not match content/metadata identity")
+
+    def query_guard(self):
+        return corpus_lock(self.path.parent) if self.data.get("index_policy") else nullcontext()
 
     def corpus_path(self, relative):
         path = (self.root / relative).resolve()
@@ -177,6 +214,8 @@ class SourceRegistry:
         return path
 
     def verify_corpus(self):
+        if self.data.get("index_policy") and (self.path.parent / ".refresh-incomplete").exists():
+            raise ValueError("A Zotero refresh was interrupted; repeat the refresh before querying")
         if hashlib.sha256(self.path.read_bytes()).hexdigest() != self.fingerprint or sha256_file(self.manifest_path) != self.data["manifest_sha256"]:
             raise ValueError("Prepared sources changed; reload the app before querying")
         current = {
@@ -191,9 +230,13 @@ class SourceRegistry:
 
     def configure(self, settings):
         settings.agent.index.manifest_file = str(self.manifest_path)
-        # Trusted export citations replace guessed citations and external enrichment.
+        # Trusted Zotero citations replace guessed citations and external enrichment.
         settings.parsing.use_doc_details = False
-        settings.agent.index.name = f"zotero-v1-{self.fingerprint[:16]}-{settings.get_index_name()}"
+        if self.data.get("index_policy") == "content-metadata-filenames-v1":
+            partition = hashlib.sha256(json.dumps(self.data["library"], sort_keys=True).encode("utf-8")).hexdigest()[:16]
+            settings.agent.index.name = f"zotero-managed-v1-{partition}-{settings.get_index_name()}"
+        else:
+            settings.agent.index.name = f"zotero-v1-{self.fingerprint[:16]}-{settings.get_index_name()}"
 
     def resolve(self, context):
         doc = context.text.doc
@@ -226,13 +269,19 @@ class SourceRegistry:
         if len(file["source_ids"]) != 1:
             result["message"] = ("Multiple Zotero attachments match this PDF; no item was selected."
                                  if file["source_ids"] else "No verified Zotero attachment match; local file only.")
+            result["matching_items"] = [
+                {"title": self.data["items"][self.data["sources"][source_id]["item_key"]]["title"],
+                 "item_url": "zotero://select/" + ("library" if self.data["library"]["type"] == "user" else f"groups/{self.data['library']['id']}")
+                    + "/items/" + self.data["sources"][source_id]["item_key"]}
+                for source_id in file["source_ids"]
+            ]
             return result
         source = self.data["sources"][file["source_ids"][0]]
         item = self.data["items"][source["item_key"]]
         library = self.data["library"]
         scope = "library" if library["type"] == "user" else f"groups/{library['id']}"
         result.update(title=item["title"], item_url=f"zotero://select/{scope}/items/{item['item_key']}")
-        result["message"] = "PDF content matches the exported Zotero attachment."
+        result["message"] = "PDF content matches the prepared Zotero attachment."
         if source["attachment_key"]:
             try:
                 current = sha256_file(source["attachment_path"])

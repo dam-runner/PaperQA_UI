@@ -25,6 +25,17 @@ def install_paperqa_fixes():
         raise RuntimeError("Review paperqa_compat.py before using a different PaperQA version.")
 
     original_manifest = search.maybe_get_manifest
+    original_index_files = search.SearchIndex.index_files.fget
+
+    @property
+    async def loaded_index_files(self):
+        # Upstream treats {} as "not loaded". Removing the last indexed document
+        # therefore reloads the old on-disk map and resurrects the removed entry.
+        if not getattr(self, "_paperqa_ui_files_loaded", False):
+            result = await original_index_files(self)
+            self._paperqa_ui_files_loaded = True
+            return result
+        return self._index_files
 
     async def utf8_manifest(filename):
         if not filename or filename.suffix != ".csv":
@@ -57,5 +68,6 @@ def install_paperqa_fixes():
 
     # Retain upstream's retry policy for Tantivy lock contention.
     search.SearchIndex.save_index = search.SearchIndex.save_index.retry.wraps(atomic_save_index)
+    search.SearchIndex.index_files = loaded_index_files
     search.maybe_get_manifest = utf8_manifest
     search._paperqa_ui_fixes = True
