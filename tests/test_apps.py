@@ -28,6 +28,7 @@ class AppTests(unittest.TestCase):
             "PAPERS_PATH": str(self.root),
             "ZOTERO_SOURCES_PATH": str(self.root / "sources.json"),
             "PQA_HOME": str(self.root / "pqa"),
+            "PQA_INDEX_DIRECTORY": str(self.root / "indexes"),
             "MPLCONFIGDIR": str(self.root / "matplotlib"),
             "LITELLM_LOCAL_MODEL_COST_MAP": "True",
             "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false",

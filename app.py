@@ -9,11 +9,13 @@ from dotenv import load_dotenv
 import streamlit as st
 
 from paperqa import Settings, ask
+from paperqa_compat import install_paperqa_fixes
 from zotero_sources import SourceRegistry, evidence_anchor, link_answer
 
 # ————————— Configuration —————————
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
+install_paperqa_fixes()
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 papers_path = Path(os.path.expandvars(os.getenv("PAPERS_PATH", "papers/"))).expanduser()
 PAPERS_PATH = str((ROOT / papers_path).resolve())
@@ -72,6 +74,8 @@ def build_settings():
     return settings
 
 settings = build_settings()
+index_path = Path(os.path.expandvars(os.getenv("PQA_INDEX_DIRECTORY", "data/paperqa_indexes"))).expanduser()
+settings.agent.index.index_directory = (ROOT / index_path).resolve()
 source_path = ROOT / Path(os.getenv("ZOTERO_SOURCES_PATH", "data/zotero_sources.json")).expanduser()
 source_registry = None
 source_error = None
@@ -93,6 +97,8 @@ st.sidebar.caption(
     f"Evidence passages: {settings.answer.evidence_k} · "
     f"Maximum sources: {settings.answer.answer_max_sources}"
 )
+st.sidebar.caption(f"PDF folder: {PAPERS_PATH}")
+st.sidebar.caption(f"Index folder: {settings.agent.index.index_directory}")
 
 # ————————— Chat Interface —————————
 if "history" not in st.session_state:

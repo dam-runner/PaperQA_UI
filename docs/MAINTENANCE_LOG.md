@@ -2,6 +2,15 @@
 
 Earlier baseline and maintenance: [review](IMPROVEMENT_PLAN.md), [initial fixes](INITIAL_MAINTENANCE.md).
 
+**25 December 2026 — Windows query startup and cache repair**
+
+- Starting commit: `9d4e5dc`. Diagnosed the supplied trace against installed PaperQA 5.21.0: its CSV manifest loader uses the Windows locale and suppresses read errors; the reported home-cache `files.zip` was zero bytes. Its save routine can also reproducibly truncate an empty cache on a second save by opening the file before rereading it.
+- Added version-checked repository compatibility fixes for explicit UTF-8 manifest reads (fail closed) and atomic cache-map replacement. Kept the pinned environment unchanged. Expanded reader integration to exercise the actual manifest loader with Unicode citations; tested repeated empty saves and failed replacement preserving the previous cache.
+- Chat now defaults to ignored `data/paperqa_indexes`, with an optional `PQA_INDEX_DIRECTORY` override and visible resolved paths. Old home indexes are preserved and bypassed. No source PDF, CSV, database, prepared registry, or `.env` was changed.
+- Added `tools/check_setup.py` and documented each environment variable, UTF-8 launch commands, restart steps and cache recovery. The prior README launch command omitted UTF-8 mode while tests used it; the corrected tests now cover the original locale condition too.
+- Verification: the full offline suite passed **34 tests**; the four compatibility regressions also passed under `-X utf8=0`. The local setup checker passed: the configured OneDrive corpus contains **117 PDFs**, its registry/manifest/corpus hashes agree, and the API key is configured (value hidden). Existing paths require no correction. No network/model requests were made; paid API access and end-to-end research answers remain unverified.
+- Published report revision 3 using the authorized hub validator, preserving both previous activity events. Hub collection and registration were not changed. The next step is to stop/restart Streamlit and submit one focused question using the `fast` preset; first-use indexing may process the full corpus and incur charges.
+
 **24 December 2026 — Zotero sources and coordinator reporting**
 
 - Starting commit: `560f750`. Confirmed existing hub registration `paperqa-ui`; collection is disabled. Read-only inspection found no accepted producer report. No registration or collection settings were changed.

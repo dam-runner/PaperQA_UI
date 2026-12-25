@@ -171,8 +171,11 @@ class SourceTests(unittest.TestCase):
              patch.dict(os.environ, {"LITELLM_LOCAL_MODEL_COST_MAP": "True", "PQA_HOME": str(self.root / "pqa")}), \
              patch.object(socket.socket, "connect", side_effect=AssertionError("No network")) as network:
             import pymupdf
+            import anyio
             from paperqa import Docs, Settings
-            from paperqa.agents.search import fetch_kwargs_from_manifest
+            from paperqa_compat import install_paperqa_fixes
+            install_paperqa_fixes()
+            from paperqa.agents.search import fetch_kwargs_from_manifest, maybe_get_manifest
             path = self.attachment()
             doc = pymupdf.open()
             for number in range(2):
@@ -182,11 +185,11 @@ class SourceTests(unittest.TestCase):
             doc.close()
             path.write_bytes(Path(str(path) + ".new").read_bytes())
             (self.papers / "paper.pdf").write_bytes(path.read_bytes())
-            self.export([{"Key": "ITEM0001", "Title": "Trusted title", "Publication Year": "2024", "File Attachments": str(path)}])
+            title = 'Trusted title: children’s “speech” — 日本語'
+            self.export([{"Key": "ITEM0001", "Title": title, "Publication Year": "2024", "File Attachments": str(path)}])
             data = self.prepare()
             registry = SourceRegistry(self.output, self.papers)
-            with registry.manifest_path.open(encoding="utf-8", newline="") as source:
-                manifest = {row["file_location"]: row for row in csv.DictReader(source)}
+            manifest = runner.run(maybe_get_manifest(anyio.Path(registry.manifest_path)))
             kwargs = fetch_kwargs_from_manifest("paper.pdf", manifest, "paper.pdf")
             settings = Settings(parsing={"defer_embedding": True})
             registry.configure(settings)
@@ -199,7 +202,7 @@ class SourceTests(unittest.TestCase):
             parsed = next(iter(docs.docs.values()))
             self.assertEqual(parsed.docname, data["files"]["paper.pdf"]["docname"])
             self.assertEqual(parsed.dockey, data["files"]["paper.pdf"]["sha256"])
-            self.assertIn("Trusted title", parsed.citation)
+            self.assertIn(title, parsed.citation)
             self.assertTrue(all(registry.resolve(SimpleNamespace(text=text))["pdf_url"] for text in docs.texts))
             self.assertEqual(network.call_count, 0)
 

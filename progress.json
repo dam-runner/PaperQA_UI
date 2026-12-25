@@ -1,14 +1,14 @@
 {
   "schema_version": "2.0",
   "project_id": "paperqa-ui",
-  "report_revision": 2,
+  "report_revision": 3,
   "producer": {
     "writer_id": "paperqa-ui-coordinator",
-    "run_id": "run-1c68b63e-a915-4689-999f-fbb7826914b2"
+    "run_id": "run-1c0aa151-33a6-4ef4-a7a5-83c0a8a95c72"
   },
-  "reported_at": "2026-12-25T00:32:34+00:00",
+  "reported_at": "2026-12-25T22:38:02+00:00",
   "source_as_of": {
-    "value": "2026-12-24",
+    "value": "2026-12-25",
     "precision": "day"
   },
   "status": {
@@ -16,11 +16,11 @@
     "basis": "confirmed"
   },
   "summary": {
-    "text": "CSV-based Zotero identities and verified citation links implemented; 30 offline tests pass. Two ambiguous file matches are flagged.",
+    "text": "Fixed Windows manifest decoding and cache-map truncation; local setup and 34 offline tests pass. Paid API queries remain unverified.",
     "basis": "confirmed"
   },
   "next_step": {
-    "text": "Verify native Zotero page-link click-through, then evaluate live local-API sync.",
+    "text": "Restart Streamlit with UTF-8 mode and try one focused question with the fast preset; initial indexing may incur charges.",
     "basis": "proposal"
   },
   "decisions_needed": [],
@@ -66,6 +66,26 @@
           "version": "working-tree-from-560f750",
           "sha256": "54e2a6d488431bfc179e540b04288cb6c11f6d6e5c630ffb7cc0c760d202dfab",
           "locator": "docs/MAINTENANCE_LOG.md, 24 December 2026; command: .\\venv\\Scripts\\python.exe -X utf8 -m unittest discover -s tests -v (30 passed)"
+        }
+      ],
+      "facets": {},
+      "supersedes_event_ids": []
+    },
+    {
+      "event_id": "windows-query-fixes-20261225",
+      "date": {
+        "value": "2026-12-25",
+        "precision": "day"
+      },
+      "event_type": "activity",
+      "statement": "Added pinned-version UTF-8 manifest and atomic cache-save fixes, a project-local cache, and a credential-safe setup checker. Verified 117 corpus PDFs and 34 offline tests, plus four regressions with UTF-8 mode disabled. API access remains unverified.",
+      "basis": "confirmed",
+      "evidence": [
+        {
+          "source_id": "maintenance-log",
+          "version": "working-tree-from-9d4e5dc",
+          "sha256": "03d4e75c29de2d2e604ef9777cf694827f15784dfe93ee3841b7c395a9de2ac7",
+          "locator": "docs/MAINTENANCE_LOG.md, 25 December 2026; tools/check_setup.py; tests/test_paperqa_compat.py; full unittest suite (34 passed) and compatibility suite with -X utf8=0 (4 passed)"
         }
       ],
       "facets": {},
