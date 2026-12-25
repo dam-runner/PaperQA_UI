@@ -1,7 +1,7 @@
 import os
 import logging
-import json
 import time
+import mimetypes
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 import streamlit as st
 
 from paperqa import Settings, ask
+from zotero_sources import SourceRegistry, evidence_anchor, link_answer
 
 # ————————— Configuration —————————
 ROOT = Path(__file__).resolve().parent
@@ -71,6 +72,19 @@ def build_settings():
     return settings
 
 settings = build_settings()
+source_path = ROOT / Path(os.getenv("ZOTERO_SOURCES_PATH", "data/zotero_sources.json")).expanduser()
+source_registry = None
+source_error = None
+if source_path.exists():
+    try:
+        source_registry = SourceRegistry(source_path, PAPERS_PATH)
+        source_registry.configure(settings)
+    except (ValueError, KeyError, OSError) as error:
+        source_registry = None
+        source_error = str(error)
+        st.sidebar.warning(f"Prepared sources unavailable: {error}")
+else:
+    st.sidebar.info("Prepare Zotero sources to enable verified attachment links. See README.md.")
 st.sidebar.caption(
     f"Answer model: {settings.llm} · Evidence model: {settings.summary_llm} "
     f"· Embeddings: {settings.embedding}"
@@ -79,19 +93,6 @@ st.sidebar.caption(
     f"Evidence passages: {settings.answer.evidence_k} · "
     f"Maximum sources: {settings.answer.answer_max_sources}"
 )
-
-# ————————— Metadata Enrichment (cached) —————————
-@st.cache_data(ttl=24*3600)
-def load_metadata(papers_dir: str):
-    meta_path = ROOT / "metadata.json"
-    if meta_path.exists():
-        with meta_path.open(encoding="utf-8-sig") as source:
-            return json.load(source)
-    # Enrichment belongs in an explicit pipeline, not in application startup.
-    return {path.name: {"title": path.stem} for path in Path(papers_dir).glob("*.pdf")}
-
-metadata_map = load_metadata(PAPERS_PATH)
-st.session_state.metadata_map = metadata_map
 
 # ————————— Chat Interface —————————
 if "history" not in st.session_state:
@@ -104,6 +105,10 @@ if st.button("Send") and query:
     with st.spinner("Retrieving answer…"):
         start = time.time()
         try:
+            if source_error:
+                raise ValueError(f"Repair prepared sources before querying: {source_error}")
+            if source_registry is not None:
+                source_registry.verify_corpus()
             resp = ask(query, settings=settings)
             sess = resp.session  # PQASession
 
@@ -130,36 +135,45 @@ if st.button("Send") and query:
     st.session_state.history.append((query, ans, evs, elapsed, cost))
 
 # — Display chat history —————————
-for q, a, ctx_list, el, cst in reversed(st.session_state.history):
+for history_index, (q, a, ctx_list, el, cst) in reversed(list(enumerate(st.session_state.history))):
     st.markdown(f"**You:** {q}")
-    st.markdown(f"**Answer ({el:.2f}s, Cost: ${cst:.4f}):**  {a}")
+    st.markdown(f"**Answer ({el:.2f}s, Cost: ${cst:.4f}):**  {link_answer(a, ctx_list, history_index)}")
 
-    # Each `c` is a Context object
-    for c in ctx_list:
-        snippet_text = c.text.text          # the actual snippet string
-        paper_doc    = c.text.doc           # a DocDetails object
-        paper_id     = c.text.name          # <-- the filename or paper identifier
-
-        # Look up metadata: title & authors
-        meta    = st.session_state.metadata_map.get(paper_id, {})
-        title   = meta.get("title", paper_id)
-        authors = ", ".join(meta.get("authors", []))
-
-        # Citation string from the DocDetails
-        citation_str = paper_doc.citation  # e.g. full APA style
-
-        # Page number (if available)
-        page_num = getattr(c, "page", None)
-
-        # Build a clickable link to the local PDF
-        link = os.path.join(PAPERS_PATH, paper_id)
-
-        # Format how you want to display the citation
-        cite_display = f"{title} — {authors}" if authors else title
-        if page_num is not None:
-            cite_display += f" (p. {page_num})"
-
-        st.markdown(f"> {snippet_text}\n> [📄 {cite_display}]({link})")
+    for context_index, context in enumerate(ctx_list):
+        anchor = evidence_anchor(history_index, context_index)
+        st.markdown(f'<a id="{anchor}"></a>', unsafe_allow_html=True)
+        st.caption(f"Source {context_index + 1}")
+        resolved = source_registry.resolve(context) if source_registry is not None else None
+        st.text(resolved["title"] if resolved else context.text.doc.citation)
+        if resolved and resolved["pages"]:
+            first, last = resolved["pages"]
+            st.caption(f"PDF page {first}" if first == last else f"PDF pages {first}–{last}")
+        else:
+            st.caption("PDF page unavailable")
+        with st.expander("Evidence and source links"):
+            if context.text.text:
+                st.caption("Retrieved source text")
+                st.text(context.text.text)
+            else:
+                st.caption("Raw passage text was not retained by PaperQA.")
+            if getattr(context, "context", None):
+                st.caption("Generated evidence summary")
+                st.text(context.context)
+            if resolved:
+                st.caption(resolved["message"])
+                if resolved["pdf_url"]:
+                    st.link_button("Open PDF in Zotero", resolved["pdf_url"])
+                    st.code(resolved["pdf_url"], language=None)
+                if resolved["item_url"]:
+                    st.link_button("Select Zotero item", resolved["item_url"])
+                if resolved["download"] is not None:
+                    st.download_button(
+                        "Download verified local copy", resolved["download"], resolved["filename"],
+                        mime=mimetypes.guess_type(resolved["filename"])[0] or "application/octet-stream",
+                        key=f"download-{anchor}",
+                    )
+            else:
+                st.caption("No prepared source identity; no file link was guessed.")
 
 # ————————— Sidebar: Metrics —————————
 st.sidebar.markdown("---")

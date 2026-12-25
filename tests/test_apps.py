@@ -9,6 +9,7 @@ import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 from load_json_to_sqlite import import_metadata
 
@@ -25,6 +26,7 @@ class AppTests(unittest.TestCase):
         self.environment = patch.dict(os.environ, {
             "OPENAI_API_KEY": "offline-test-placeholder",
             "PAPERS_PATH": str(self.root),
+            "ZOTERO_SOURCES_PATH": str(self.root / "sources.json"),
             "PQA_HOME": str(self.root / "pqa"),
             "MPLCONFIGDIR": str(self.root / "matplotlib"),
             "LITELLM_LOCAL_MODEL_COST_MAP": "True",
@@ -144,6 +146,39 @@ class AppTests(unittest.TestCase):
         app.sidebar.number_input[0].set_value(500).run()
         self.assert_healthy(app)
         self.assertLess(app.sidebar.number_input[1].value, 500)
+
+    @unittest.skipUnless(importlib.util.find_spec("paperqa"), "Install PaperQA for citation rendering")
+    def test_chat_renders_verified_attachment_links_and_separates_summary(self):
+        import csv
+        from zotero_sources import prepare_sources
+        source = self.root / "storage/ATT00001/paper.pdf"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"%PDF-1.4 Synthetic test attachment")
+        paper = self.root / "paper.pdf"
+        paper.write_bytes(source.read_bytes())
+        exported = self.root / "zotero.csv"
+        with exported.open("w", encoding="utf-8", newline="") as output:
+            writer = csv.DictWriter(output, fieldnames=["Key", "Title", "File Attachments"])
+            writer.writeheader()
+            writer.writerow({"Key": "ITEM0001", "Title": "Verified source title", "File Attachments": str(source)})
+        data = prepare_sources(exported, self.root, self.root / "sources.json", library_type="user", library_id="personal")
+        file = data["files"]["paper.pdf"]
+        doc = SimpleNamespace(docname=file["docname"], dockey=file["sha256"], citation="Trusted citation")
+        context = SimpleNamespace(text=SimpleNamespace(name=f"{doc.docname} pages 2-2", doc=doc, text="Raw passage"), context="Generated summary")
+        session = SimpleNamespace(formatted_answer=f"A claim ({context.text.name}).", contexts=[context], cost=0.0)
+        with patch("paperqa.ask", return_value=SimpleNamespace(session=session)) as ask:
+            app = self.AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+            self.assert_healthy(app)
+            app.text_input[0].input("A test question")
+            app.button[0].click().run()
+            self.assert_healthy(app)
+            self.assertEqual(ask.call_count, 1)
+            links = [element.proto.url for element in app.get("link_button")]
+            self.assertIn("zotero://open-pdf/library/items/ATT00001?page=2", links)
+            self.assertIn("zotero://select/library/items/ITEM0001", links)
+            self.assertTrue(any("[Source 1](#evidence-0-0)" in element.value for element in app.markdown))
+            self.assertTrue(any(element.value == "Generated evidence summary" for element in app.caption))
+            self.assertEqual(len(app.get("download_button")), 1)
 
 
 if __name__ == "__main__":

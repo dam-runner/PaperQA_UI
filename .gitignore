@@ -8,3 +8,5 @@ venv/
 .streamlit/
 __pycache__/
 .ipynb_checkpoints/
+# Private source registry, manifests, and future derived library state.
+/data/

@@ -1,0 +1,76 @@
+{
+  "schema_version": "2.0",
+  "project_id": "paperqa-ui",
+  "report_revision": 2,
+  "producer": {
+    "writer_id": "paperqa-ui-coordinator",
+    "run_id": "run-1c68b63e-a915-4689-999f-fbb7826914b2"
+  },
+  "reported_at": "2026-12-25T00:32:34+00:00",
+  "source_as_of": {
+    "value": "2026-12-24",
+    "precision": "day"
+  },
+  "status": {
+    "value": "ready_for_review",
+    "basis": "confirmed"
+  },
+  "summary": {
+    "text": "CSV-based Zotero identities and verified citation links implemented; 30 offline tests pass. Two ambiguous file matches are flagged.",
+    "basis": "confirmed"
+  },
+  "next_step": {
+    "text": "Verify native Zotero page-link click-through, then evaluate live local-API sync.",
+    "basis": "proposal"
+  },
+  "decisions_needed": [],
+  "activity": [
+    {
+      "event_id": "reporting-initialized-20261224",
+      "date": {
+        "value": "2026-12-24",
+        "precision": "day"
+      },
+      "event_type": "activity",
+      "statement": "Initialized producer instructions and atomic report publishing for existing project paperqa-ui; hub collection remains disabled.",
+      "basis": "confirmed",
+      "evidence": [
+        {
+          "source_id": "repository",
+          "version": "working-tree-from-560f750",
+          "sha256": "6a4f3589ec3051ae06c215bb9eace670e1dbb3eafc6b92958803d60c8cf07524",
+          "locator": "AGENTS.md; tools/update_progress.py; read-only hub registration check"
+        }
+      ],
+      "facets": {},
+      "supersedes_event_ids": []
+    },
+    {
+      "event_id": "zotero-citations-20261224",
+      "date": {
+        "value": "2026-12-24",
+        "precision": "day"
+      },
+      "event_type": "activity",
+      "statement": "Implemented export-based item/attachment identity and content-verified citation cards. Prepared 116 items and 117 corpus files (115 unique matches, 2 ambiguous); 30 offline tests passed. Native click-through and live Zotero sync remain unverified.",
+      "basis": "confirmed",
+      "evidence": [
+        {
+          "source_id": "source-implementation",
+          "version": "working-tree-from-560f750",
+          "sha256": "c5b820ecda461d4e59fc55a5f46eb63c4e692588d6a5605f3136bcf417b41b74",
+          "locator": "zotero_sources.py; app.py; tools/prepare_zotero.py"
+        },
+        {
+          "source_id": "maintenance-log",
+          "version": "working-tree-from-560f750",
+          "sha256": "54e2a6d488431bfc179e540b04288cb6c11f6d6e5c630ffb7cc0c760d202dfab",
+          "locator": "docs/MAINTENANCE_LOG.md, 24 December 2026; command: .\\venv\\Scripts\\python.exe -X utf8 -m unittest discover -s tests -v (30 passed)"
+        }
+      ],
+      "facets": {},
+      "supersedes_event_ids": []
+    }
+  ],
+  "visibility": "private"
+}
