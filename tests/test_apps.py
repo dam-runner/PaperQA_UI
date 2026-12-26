@@ -138,6 +138,9 @@ class AppTests(unittest.TestCase):
     def test_chat_profiles_and_custom_settings_use_real_schema(self):
         app = self.AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
         self.assert_healthy(app)
+        self.assertEqual(app.sidebar.selectbox[0].value, "fast")
+        self.assertFalse(app.sidebar.checkbox[0].value)
+        app.sidebar.selectbox[0].set_value("high_quality").run()
         self.assertTrue(any("Evidence passages: 20" in caption.value for caption in app.caption))
         app.sidebar.selectbox[0].set_value("fast").run()
         self.assert_healthy(app)
@@ -171,6 +174,7 @@ class AppTests(unittest.TestCase):
             app = self.AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
             self.assert_healthy(app)
             self.assertEqual(app.sidebar.selectbox[1].value, "COLL0001")
+            app.sidebar.checkbox[0].check().run()
             app.text_input[0].input("Test Core")
             app.button[0].click().run()
             self.assert_healthy(app)
@@ -211,6 +215,7 @@ class AppTests(unittest.TestCase):
         with patch("paperqa.ask", return_value=SimpleNamespace(session=session)) as ask:
             app = self.AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
             self.assert_healthy(app)
+            app.sidebar.checkbox[0].check().run()
             app.text_input[0].input("A test question")
             app.button[0].click().run()
             self.assert_healthy(app)

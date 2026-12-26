@@ -14,8 +14,8 @@ import streamlit as st
 from paperqa import Settings
 import paperqa
 from paperqa_ui.compatibility import install_paperqa_fixes
-from paperqa_ui.config import configure_index, load_catalog
-from paperqa_ui.indexing import build_batch, require_ready, seed_existing
+from paperqa_ui.config import DEFAULT_PRESET, configure_index, load_catalog
+from paperqa_ui.indexing import build_batch, index_plan, require_ready, seed_existing
 from paperqa_ui.sources import SourceRegistry, evidence_anchor, link_answer
 
 # ————————— Configuration —————————
@@ -48,7 +48,7 @@ def main():
 
     # ————————— Sidebar: Settings —————————
     st.sidebar.header("Retrieval Settings")
-    PRESETS = ["high_quality", "fast", "wikicrow", "contracrow", "debug", "Custom"]
+    PRESETS = [DEFAULT_PRESET, "high_quality", "wikicrow", "contracrow", "debug", "Custom"]
     selected = st.sidebar.selectbox("Preset Profile", PRESETS)
 
     source_path = ROOT / Path(os.path.expandvars(os.getenv("ZOTERO_SOURCES_PATH", "data/zotero_sources.json"))).expanduser()
@@ -131,7 +131,17 @@ def main():
     st.sidebar.caption(f"PDF folder: {PAPERS_PATH}")
     st.sidebar.caption(f"Index folder: {settings.agent.index.index_directory}")
     st.sidebar.caption("Warnings and failures: data/logs/runtime.log")
-    automatic_indexing = st.sidebar.checkbox("Index new PDFs when asking", True)
+    automatic_indexing = st.sidebar.checkbox("Index new PDFs when asking", False)
+    if source_registry is not None:
+        try:
+            plan = index_plan(settings, source_registry)
+            st.sidebar.caption(f"This preset: {plan['indexed']}/{plan['total']} indexed; "
+                               f"{len(plan['pending'])} pending; {len(plan['failed'])} failed")
+            if plan['failed']:
+                st.sidebar.warning("Retry failed PDFs with tools/index_papers.py --preset "
+                                   f"{selected} --retry-failed --build")
+        except (ValueError, OSError) as error:
+            st.sidebar.warning(f"Index check failed: {error}")
     if source_registry is not None and st.sidebar.button("Index pending PDFs"):
         try:
             with st.spinner("Indexing pending PDFs; API charges may apply…"):

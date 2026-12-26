@@ -38,6 +38,80 @@ def require_ready(settings, registry):
     return plan
 
 
+async def clear_failed(settings):
+    """Requeue failed entries, preserving every successfully indexed PDF."""
+    index = index_object(settings)
+    try:
+        failures = [name for name, state in (await index.index_files).items() if state == "ERROR"]
+        if failures:
+            target = Path(str(await index.file_index_filename))
+            backup = target.with_name("files.before-reset-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".zip")
+            atomic_write(backup, target.read_bytes())
+            for filename in failures:
+                await index.remove_from_index(filename)
+            await index.save_index()
+        return len(failures)
+    finally:
+        index._writer = index._searcher = index._index = None
+
+
+def reset_failed(settings, registry):
+    """Local-only repair: back up the map and put failed PDFs back in the queue."""
+    with registry.query_guard():
+        registry.verify_corpus()
+        return asyncio.run(clear_failed(settings))
+
+
+def repair_cache(settings, registry):
+    """Verify local cached identities; requeue failed/invalid entries without APIs."""
+    async def repair():
+        index = index_object(settings)
+        problems = {}
+        verified = 0
+        try:
+            for name, state in list((await index.index_files).items()):
+                if name not in registry.data['files']:
+                    continue  # Normal directory reconciliation handles stale files.
+                try:
+                    if state == 'ERROR':
+                        raise ValueError('Previous processing failed')
+                    cached = await index.get_saved_object(name)
+                    expected = registry.data['files'][name]
+                    if cached is None or len(cached.docs) != 1 or not cached.texts:
+                        raise ValueError('Missing or empty cached document')
+                    doc = next(iter(cached.docs.values()))
+                    if str(doc.dockey) != expected['sha256'] or doc.docname != expected['docname']:
+                        raise ValueError('Cached citation identity differs from prepared PDF')
+                    if any(str(text.doc.dockey) != str(doc.dockey) or text.doc.docname != doc.docname for text in cached.texts):
+                        raise ValueError('Passage identity differs from cached document')
+                    if not settings.parsing.defer_embedding and any(text.embedding is None for text in cached.texts):
+                        raise ValueError('Cached passage has no embedding')
+                    verified += 1
+                except Exception as error:
+                    problems[name] = str(error)
+            if problems:
+                target = Path(str(await index.file_index_filename))
+                backup = target.with_name('files.before-repair-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.zip')
+                atomic_write(backup, target.read_bytes())
+                for name in problems:
+                    await index.delete_document(name)
+                    (await index.index_files).pop(name)
+                    index.changed = True
+                # Preserve all cached objects: old text-only keys may be shared by
+                # another valid entry. Never delete that entry's saved embeddings.
+                await index.save_index()
+            receipt = {'recorded_at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
+                       'verified': verified, 'requeued': problems, 'model_calls': 0}
+            directory = Path(settings.agent.index.index_directory) / settings.agent.index.name
+            atomic_write(directory / 'repair-report.json', (json.dumps(receipt, indent=2) + '\n').encode('utf-8'))
+            return receipt
+        finally:
+            index._writer = index._searcher = index._index = None
+    with registry.query_guard():
+        registry.verify_corpus()
+        return asyncio.run(repair())
+
+
 async def seed_existing(settings, registry, profiles):
     """Reuse verified, metadata-identical documents from existing scope indexes."""
     if not profiles or settings.agent.index.use_absolute_paper_directory:
@@ -96,15 +170,7 @@ def build_batch(settings, registry, *, previous_profiles=None, retry_failed=Fals
     async def build():
         reused = await seed_existing(settings, registry, previous_profiles)
         if retry_failed:
-            index = index_object(settings)
-            try:
-                for filename, state in list((await index.index_files).items()):
-                    if state == "ERROR":
-                        await index.remove_from_index(filename)
-                if index.changed:
-                    await index.save_index()
-            finally:
-                index._writer = index._searcher = index._index = None
+            await clear_failed(settings)
         index = await get_directory_index(settings=settings)
         index._writer = index._searcher = index._index = None
         return reused

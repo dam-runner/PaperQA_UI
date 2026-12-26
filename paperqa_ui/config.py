@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_PRESET = "fast"
 
 
 def configured_path(name, default):
@@ -24,6 +25,14 @@ def load_catalog():
 def configure_index(settings, papers_directory):
     settings.agent.index.paper_directory = str(Path(papers_directory).resolve())
     settings.agent.index.index_directory = configured_path("PQA_INDEX_DIRECTORY", "data/paperqa_indexes")
+    # Checkpoint each PDF and avoid simultaneous Windows cache replacements.
+    # Pacing changes throughput only; it must not select a new embedding index.
+    settings.agent.index.concurrency = 1
+    settings.agent.index.batch_size = 1
+    embedding = dict(settings.embedding_config or {})
+    # This pinned LMI factory places embedding_config directly in model.config.
+    embedding.setdefault("rate_limit", "400000/minute")
+    settings.embedding_config = embedding
     return settings
 
 

@@ -1,12 +1,12 @@
 {
   "schema_version": "2.0",
   "project_id": "paperqa-ui",
-  "report_revision": 6,
+  "report_revision": 7,
   "producer": {
     "writer_id": "paperqa-ui-coordinator",
-    "run_id": "run-8aa2d28e-18b5-4827-8f0f-e1bff3a82d3d"
+    "run_id": "run-ac2495c9-49af-43e0-8e66-eb89a5903804"
   },
-  "reported_at": "2026-12-26T00:07:42+00:00",
+  "reported_at": "2026-12-26T00:46:29+00:00",
   "source_as_of": {
     "value": "2026-12-25",
     "precision": "day"
@@ -16,11 +16,11 @@
     "basis": "confirmed"
   },
   "summary": {
-    "text": "Shared 277-PDF corpus, explicit batch indexing, cancellation fix and file reorganization implemented. Reused 120 fast-cache documents; 157 pending. All 49 offline tests pass.",
+    "text": "Repaired interrupted indexes and a citation-cache collision. Fast: 224 verified PDFs, 53 queued, no failures. Added pacing, safer defaults and launch guidance; 52 offline tests pass.",
     "basis": "confirmed"
   },
   "next_step": {
-    "text": "Run tools/index_papers.py --preset fast --build (API charges may apply), then select the same preset in chat and test the shared corpus.",
+    "text": "Stop Streamlit, resume tools/index_papers.py --preset fast --build (API charges apply), then restart chat with the same preset and test a question.",
     "basis": "proposal"
   },
   "decisions_needed": [],
@@ -178,6 +178,26 @@
           "version": "working-tree-from-716adf6",
           "sha256": "f9752283b51e3db4c04371b8ef0aab32e36b1e2b619b008b4d39612c47cef8aa",
           "locator": "docs/PROJECT_STRUCTURE.md; data/maintenance/reorganization.json records old/new paths and hashes; 18 archived files verified byte-for-byte"
+        }
+      ],
+      "facets": {},
+      "supersedes_event_ids": []
+    },
+    {
+      "event_id": "indexing-recovery-20261225",
+      "date": {
+        "value": "2026-12-25",
+        "precision": "day"
+      },
+      "event_type": "activity",
+      "statement": "Diagnosed embedding TPM throttling and interrupted-process/cache errors. Fixed text-only citation-cache collisions and stale retrieval removal, paced indexing and changed defaults to fast/manual indexing. Backed up and repaired both active maps: fast 224 verified/53 pending; high-quality 27/250; no failed entries. Passed 52 offline tests; no paid requests or source/Zotero edits.",
+      "basis": "confirmed",
+      "evidence": [
+        {
+          "source_id": "maintenance-log",
+          "version": "working-tree-from-034211f",
+          "sha256": "e19a2f025b9c421b4b4607d58fb066aedbea516fd4f82a6dde6ed95653107d25",
+          "locator": "docs/MAINTENANCE_LOG.md, interrupted indexing and cache recovery entry; tests/test_paperqa_compat.py; data/maintenance/interrupted-index-audit.json; per-index repair-report.json; unittest discover -s tests -v (52 passed)"
         }
       ],
       "facets": {},

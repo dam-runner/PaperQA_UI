@@ -25,6 +25,8 @@ Run these PowerShell commands from the project root using the existing Python 3.
 .\venv\Scripts\python.exe -X utf8 -m streamlit run app.py
 ```
 
+Use the full Streamlit command for chat. `python app.py` now prints that command and exits before entering the application. Indexing uses the separate `tools/index_papers.py` command below and does not require opening Streamlit. Stop Streamlit with **Ctrl+C** before batch processing; restart it afterward to load code changes.
+
 For a first-time setup, use [.env.example](.env.example) as the template for `.env`; keep credentials in that ignored file. Relative `PAPERS_PATH` values are resolved from the project root. Sending a question can invoke paid model/embedding services.
 
 **Configuration and troubleshooting**
@@ -49,11 +51,13 @@ This checks resolved paths, prepared source/corpus hashes and compressed cache r
 
 On 25 December 2026, the configured `PAPERS_PATH` was verified to contain **117 PDFs** and match the prepared registry. No path change was necessary. The reported manifest error was a Windows text-encoding issue, and the reported home-directory cache had an empty `files.zip`; neither error establishes an API authentication problem.
 
-The app applies version-checked fixes in `paperqa_ui/compatibility.py` for PaperQA 5.21.0 and in `paperqa_ui/embedding_compat.py` for LiteLLM 1.71.2. These cover UTF-8 manifests, atomic cache saves, loaded-empty maps and cancellation during an embedding executor handoff. These are repository code, not edits to the virtual environment; review them when upgrading those dependencies. Use `-X utf8` in the launch command for the rest of the Python process as well. Setting `PYTHONUTF8` inside `.env` after Python starts cannot enable interpreter UTF-8 mode.
+The app applies version-checked fixes in `paperqa_ui/compatibility.py` for PaperQA 5.21.0 and in `paperqa_ui/embedding_compat.py` for LiteLLM 1.71.2. These cover UTF-8 manifests, atomic cache saves, loaded-empty maps, separate cached identities for PDFs with identical extracted text, exact removal of stale search records, and cancellation during an embedding executor handoff. These are repository code, not edits to the virtual environment; review them when upgrading those dependencies. Use `-X utf8` in the launch command for the rest of the Python process as well. Setting `PYTHONUTF8` inside `.env` after Python starts cannot enable interpreter UTF-8 mode.
 
 Python warnings and application failures are retained in the rotating local `data/logs/runtime.log`. The reported unawaited embedding coroutine was reproduced offline by cancelling LiteLLM while its worker returned an unstarted coroutine; the fix closes that orphan without starting a cancelled provider request. Other dependency deprecation notices may remain. Saved logs can identify them; the agent does not automatically receive everything printed in your existing terminal.
 
-Chat now defaults to the project-local cache above, preserving the old `~/.pqa/indexes` cache. Stop the old Streamlit process with **Ctrl+C**, relaunch with the command above, select **fast** for an initial check, and submit one focused question about your corpus. The first question may index the entire corpus and incur model/embedding charges. A successful local setup check does not verify paid API access or answer quality.
+Chat defaults to the project-local cache above and the **fast** preset, preserving the old `~/.pqa/indexes` cache. Automatic indexing during questions is **off by default**. Finish the batch below, then restart chat and submit one focused question. A successful local setup check does not verify paid API access or answer quality.
+
+An embedding `429 rate_limit_exceeded` reports request/token throughput, which is separate from the credit balance. The December 25 log reported a 1,000,000-token/minute allowance being exhausted. Batch and chat now process one PDF at a time, checkpoint every completed PDF, and use LMI's estimated **400,000 embedding tokens/minute** local limiter unless the selected configuration supplies its own rate limit. Existing SDK/LiteLLM retries remain bounded. This pacing preserves existing index names and embeddings; it is not an account-wide limit and cannot account for other applications. See [OpenAI's rate-limit guidance](https://developers.openai.com/api/docs/guides/rate-limits). After a rate-limited/interrupted batch, wait for the account limit to recover and resume with the same preset and `--retry-failed --build`.
 
 If the checker later reports a corrupt project-local cache, stop Streamlit, rename only the affected index subfolder it identifies, and restart to rebuild it. Keep the PDFs, source registry and manifest. Do not copy the corrupt old cache into the new location. For another failure, retain the final exception message and selected preset; never share your key.
 
@@ -126,7 +130,17 @@ Refresh Zotero first, then inspect or process the pending PDFs. Match the preset
 
 No `--build` means preview only. `--retry-failed --build` explicitly retries failed PDFs. `--reuse-only` migrates compatible archived-scope cache objects without model calls. `--scope legacy` selects the old `.env` corpus. Batch receipts are saved beside the index as `batch-report.json`; embedding/indexing costs are separate from the chat's answer cost display.
 
-Chat also has an **Index pending PDFs** button. Uncheck **Index new PDFs when asking** to require a complete prepared index before making a paid question request. Otherwise the previous behavior remains: a query can index pending files automatically. New Zotero additions are only visible after running the refresh command; chat does not watch Zotero continuously. Refreshing alone does not call a model. Repeated questions reuse successfully indexed, unchanged PDFs; query embeddings and evidence/answer generation can still incur charges.
+The command and chat both default to **fast**; pass/select another preset deliberately. The sidebar shows indexed/pending/failed counts for the selected preset. Chat also has an **Index pending PDFs** button. **Index new PDFs when asking** starts unchecked, requiring a complete prepared index before a paid question. Check it to allow questions to process pending files automatically. New Zotero additions are only visible after running the refresh command; chat does not watch Zotero continuously. Refreshing alone does not call a model. Repeated questions reuse successfully indexed, unchanged PDFs; query embeddings and evidence/answer generation can still incur charges.
+
+For a cache interrupted during indexing, this local-only check verifies saved document and passage identities, backs up the file map, and requeues failed/invalid entries while preserving cached objects and valid entries:
+
+```powershell
+.\venv\Scripts\python.exe -X utf8 tools/index_papers.py --preset fast --repair-cache
+# Resume the remaining work; API charges can apply.
+.\venv\Scripts\python.exe -X utf8 tools/index_papers.py --preset fast --build
+```
+
+The local repair writes `repair-report.json` and a `files.before-repair-*.zip` backup beside the index. `--reset-failed` is a smaller local-only action that requeues failed markers without auditing the successful entries. None of these commands requires the chat to be open. Failed command tracebacks are retained in `data/logs/runtime.log`.
 
 Changing preset can select a different index when its chunking or embedding settings differ. Citation/identity changes can replace the affected document's entry, and failed or corrupted caches require repair. Thus “index once” means once per unchanged document/metadata/configuration, not an unconditional lifetime promise.
 

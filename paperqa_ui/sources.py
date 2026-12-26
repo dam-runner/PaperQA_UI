@@ -9,6 +9,7 @@ import os
 from pathlib import Path, PureWindowsPath
 import re
 import tempfile
+import time
 
 SUPPORTED_FILES = {".pdf", ".txt", ".html", ".md"}  # PaperQA 5.21 directory reader
 ZOTERO_KEY = re.compile(r"[A-Z0-9]{8}\Z")
@@ -31,7 +32,16 @@ def atomic_write(path, raw):
             output.write(raw)
             output.flush()
             os.fsync(output.fileno())
-        os.replace(temporary, path)
+        # Windows readers/virus scanners can briefly deny replacement. Retain the
+        # old file and retry only sharing/access failures, with a bounded delay.
+        for attempt in range(7):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError:
+                if attempt == 6:
+                    raise
+                time.sleep(0.02 * 2 ** attempt)
     finally:
         if temporary is not None and temporary.exists():
             temporary.unlink()
