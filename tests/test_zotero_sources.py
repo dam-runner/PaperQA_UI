@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from zotero_sources import SourceRegistry, link_answer, prepare_sources
+from paperqa_ui.sources import SourceRegistry, link_answer, prepare_sources
 
 
 class SourceTests(unittest.TestCase):
@@ -173,7 +173,7 @@ class SourceTests(unittest.TestCase):
             import pymupdf
             import anyio
             from paperqa import Docs, Settings
-            from paperqa_compat import install_paperqa_fixes
+            from paperqa_ui.compatibility import install_paperqa_fixes
             install_paperqa_fixes()
             from paperqa.agents.search import fetch_kwargs_from_manifest, maybe_get_manifest
             path = self.attachment()

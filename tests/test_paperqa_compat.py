@@ -29,7 +29,7 @@ class CompatibilityTests(unittest.TestCase):
         connect = network.start()
         self.addCleanup(network.stop)
         self.addCleanup(lambda: self.assertEqual(connect.call_count, 0))
-        from paperqa_compat import install_paperqa_fixes
+        from paperqa_ui.compatibility import install_paperqa_fixes
         install_paperqa_fixes()
         from paperqa.agents import search
         self.search = search
@@ -83,7 +83,7 @@ class CompatibilityTests(unittest.TestCase):
                 previous = target.read_bytes()
                 index._index_files = {"paper.pdf": "new-hash"}
                 index.changed = True
-                with patch("zotero_sources.os.replace", side_effect=OSError("Simulated interrupted replacement")):
+                with patch("paperqa_ui.sources.os.replace", side_effect=OSError("Simulated interrupted replacement")):
                     with self.assertRaisesRegex(OSError, "interrupted"):
                         await index.save_index()
                 self.assertEqual(target.read_bytes(), previous)

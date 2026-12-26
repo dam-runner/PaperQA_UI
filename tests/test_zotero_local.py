@@ -1,6 +1,8 @@
 import asyncio
 import importlib.util
 import json
+import io
+from contextlib import redirect_stdout
 import os
 from pathlib import Path
 import socket
@@ -9,11 +11,11 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from zotero_local import (
+from paperqa_ui.zotero import (
     LocalZotero, catalog_records, collection_selection, duplicate_preview,
     make_registry, publish_collection, read_collection, refresh_preview,
 )
-from zotero_sources import SourceRegistry, corpus_lock
+from paperqa_ui.sources import SourceRegistry, corpus_lock
 
 
 class LocalIntakeTests(unittest.TestCase):
@@ -99,7 +101,7 @@ class LocalIntakeTests(unittest.TestCase):
 
     def test_interrupted_refresh_blocks_queries_until_a_complete_retry(self):
         publish_collection(self.registry(), self.directory, self.rows())
-        with patch("zotero_local.copy_verified", side_effect=OSError("Interrupted")):
+        with patch("paperqa_ui.zotero.copy_verified", side_effect=OSError("Interrupted")):
             with self.assertRaisesRegex(OSError, "Interrupted"):
                 publish_collection(self.registry(), self.directory, self.rows())
         registry = SourceRegistry(self.directory / "sources.json", self.directory / "papers")
@@ -138,6 +140,74 @@ class LocalIntakeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "repeated"):
                 client.all("collections")
 
+    def test_default_refresh_combines_collections_and_deduplicates_pdf_bytes(self):
+        from tools.refresh_zotero import main
+        core = self.rows()
+        related = {
+            "ITEM0002": {"key": "ITEM0002", "data": {"title": "Another record for the same PDF", "itemType": "journalArticle"}},
+            "ATT00002": {"key": "ATT00002", "data": {"itemType": "attachment", "contentType": "application/pdf", "parentItem": "ITEM0002"}},
+        }
+        collections = [self.collection, {"key": "COLL0002", "data": {"name": "Related Research", "parentCollection": False}}]
+        client = SimpleNamespace(server_id="test-server", library_version="1",
+            all=lambda endpoint: collections if endpoint == "collections" else list((core if "COLL0001" in endpoint else related).values()),
+            get=lambda *args, **kwargs: ([], {}), attachment_path=lambda key: self.pdf)
+        with patch("tools.refresh_zotero.LocalZotero", return_value=client), \
+             patch("sys.argv", ["refresh_zotero.py", "--apply", "--root", str(self.directory)]), redirect_stdout(io.StringIO()):
+            self.assertEqual(main(), 0)
+        catalog = json.loads((self.directory / "catalog.json").read_text(encoding="utf-8"))
+        self.assertEqual(catalog["default_profile"], "combined")
+        self.assertEqual(set(catalog["profiles"]), {"combined"})
+        registry = SourceRegistry(self.directory / "combined/sources.json", self.directory / "combined/papers")
+        registry.verify_corpus()
+        self.assertEqual(len(registry.data["items"]), 2)
+        self.assertEqual(len(registry.data["files"]), 1)
+        self.assertEqual(len(next(iter(registry.data["files"].values()))["source_ids"]), 2)
+
+    @unittest.skipUnless(importlib.util.find_spec("paperqa"), "Install PaperQA")
+    def test_batch_and_migration_reuse_existing_documents_without_reparsing(self):
+        with asyncio.Runner() as runner, \
+             patch.dict(os.environ, {"PQA_HOME": str(self.root / "pqa"), "LITELLM_LOCAL_MODEL_COST_MAP": "True"}), \
+             patch.object(socket.socket, "connect", side_effect=AssertionError("No network")) as network:
+            import pymupdf
+            from paperqa import Docs, Settings
+            from paperqa_ui.compatibility import install_paperqa_fixes
+            from paperqa_ui.indexing import build_batch, index_plan, require_ready
+            install_paperqa_fixes()
+            from paperqa.agents.search import get_directory_index
+            document = pymupdf.open()
+            document.new_page().insert_text((72, 72), "\n".join(["Reusable evidence about speech recognition."] * 12))
+            self.pdf.write_bytes(document.tobytes())
+            document.close()
+            source_data = self.registry()
+            publish_collection(source_data, self.directory, self.rows())
+            source_registry = SourceRegistry(self.directory / "sources.json", self.directory / "papers")
+            settings = Settings(parsing={"defer_embedding": True})
+            settings.agent.index.paper_directory = str(source_registry.root)
+            settings.agent.index.index_directory = self.root / "indexes"
+            source_registry.configure(settings)
+            old_index = runner.run(get_directory_index(settings=settings))
+            old_index._writer = old_index._searcher = old_index._index = None
+            shared = self.root / "shared"
+            shared_data = make_registry(source_data["items"], source_data["sources"], shared, source_data["library"], {"key": "combined", "name": "Core + Related Research"}, self.rows())
+            publish_collection(shared_data, shared, self.rows())
+            target = SourceRegistry(shared / "sources.json", shared / "papers")
+            settings.agent.index.paper_directory = str(target.root)
+            target.configure(settings)
+            self.assertEqual(len(index_plan(settings, target)["pending"]), 1)
+            with self.assertRaisesRegex(ValueError, "Index needs attention"):
+                require_ready(settings, target)
+            archived = {"old": {"sources_path": str(source_registry.path), "papers_directory": str(source_registry.root)}}
+            with patch.object(Docs, "aadd", side_effect=AssertionError("Existing PDF must not be reprocessed")), \
+                 patch("paperqa_ui.indexing.asyncio.run", side_effect=runner.run):
+                receipt = build_batch(settings, target, previous_profiles=archived)
+                self.assertEqual(receipt["reused_from_previous_indexes"], 1)
+                self.assertEqual(receipt["after"]["indexed"], 1)
+                self.assertFalse(receipt["after"]["pending"])
+                second = build_batch(settings, target, previous_profiles=archived)
+                self.assertEqual(second["reused_from_previous_indexes"], 0)
+                self.assertEqual(require_ready(settings, target)["indexed"], 1)
+            self.assertEqual(network.call_count, 0)
+
     @unittest.skipUnless(importlib.util.find_spec("paperqa"), "Install PaperQA for real index reconciliation")
     def test_real_index_reuses_unchanged_files_and_refreshes_edits_and_removals(self):
         with asyncio.Runner() as runner, \
@@ -145,7 +215,7 @@ class LocalIntakeTests(unittest.TestCase):
              patch.object(socket.socket, "connect", side_effect=AssertionError("No network")) as network:
             import pymupdf
             from paperqa import Docs, Settings
-            from paperqa_compat import install_paperqa_fixes
+            from paperqa_ui.compatibility import install_paperqa_fixes
             install_paperqa_fixes()
             from paperqa.agents.search import get_directory_index
 

@@ -1,12 +1,12 @@
 {
   "schema_version": "2.0",
   "project_id": "paperqa-ui",
-  "report_revision": 5,
+  "report_revision": 6,
   "producer": {
     "writer_id": "paperqa-ui-coordinator",
-    "run_id": "run-85e2308f-eb3d-49ea-b9bd-cc4e8eecf0cc"
+    "run_id": "run-8aa2d28e-18b5-4827-8f0f-e1bff3a82d3d"
   },
-  "reported_at": "2026-12-25T23:23:11+00:00",
+  "reported_at": "2026-12-26T00:07:42+00:00",
   "source_as_of": {
     "value": "2026-12-25",
     "precision": "day"
@@ -16,11 +16,11 @@
     "basis": "confirmed"
   },
   "summary": {
-    "text": "Implemented read-only collection refresh, per-file index reuse and duplicate review. Prepared Core 170 records/145 PDFs and Related 201/147; 45 offline tests pass. Expanded-scope live answers remain unverified.",
+    "text": "Shared 277-PDF corpus, explicit batch indexing, cancellation fix and file reorganization implemented. Reused 120 fast-cache documents; 157 pending. All 49 offline tests pass.",
     "basis": "confirmed"
   },
   "next_step": {
-    "text": "Restart chat and test Core; review duplicate candidates and back up before merging in Zotero. Supply saved-search queries for discovery.",
+    "text": "Run tools/index_papers.py --preset fast --build (API charges may apply), then select the same preset in chat and test the shared corpus.",
     "basis": "proposal"
   },
   "decisions_needed": [],
@@ -152,6 +152,32 @@
           "version": "zotero-library-version-113",
           "sha256": "7e90bcbf422ac74e565c3702724e8fea18c90c27e8222abd664a1909cbb1ea07",
           "locator": "data/zotero/preview.json and preview.md; selected personal-library collections Core Research WU9UKK5N and Related Research H3LZUY4N"
+        }
+      ],
+      "facets": {},
+      "supersedes_event_ids": []
+    },
+    {
+      "event_id": "shared-index-batch-layout-20261225",
+      "date": {
+        "value": "2026-12-25",
+        "precision": "day"
+      },
+      "event_type": "activity",
+      "statement": "Implemented shared Core + Related intake (366 records/277 PDFs), separate batch indexing and manual-query guards. Reused 120 cached fast-profile documents; 157 remain pending. Reproduced/fixed cancelled embedding handoff offline, reorganized files with archived-byte checks, and passed 49 offline tests. No paid indexing or question requests were made.",
+      "basis": "confirmed",
+      "evidence": [
+        {
+          "source_id": "maintenance-log",
+          "version": "working-tree-from-716adf6",
+          "sha256": "8e3d2d68f64b979b67e771722f763b2604cd5824bc14725614729322ff66ab88",
+          "locator": "docs/MAINTENANCE_LOG.md, shared index/batch/cancellation/layout entry; unittest discover -s tests -v (49 passed); tools/index_papers.py --preset fast --reuse-only (120 reused, 157 pending)"
+        },
+        {
+          "source_id": "file-map",
+          "version": "working-tree-from-716adf6",
+          "sha256": "f9752283b51e3db4c04371b8ef0aab32e36b1e2b619b008b4d39612c47cef8aa",
+          "locator": "docs/PROJECT_STRUCTURE.md; data/maintenance/reorganization.json records old/new paths and hashes; 18 archived files verified byte-for-byte"
         }
       ],
       "facets": {},

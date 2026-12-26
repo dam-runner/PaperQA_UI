@@ -2,6 +2,19 @@
 
 A local research prototype with two Streamlit interfaces: a paper metadata dashboard and a PaperQA PDF chat. See the [review and improvement plan](docs/IMPROVEMENT_PLAN.md) for the longer-term Zotero workflow.
 
+| Location | Purpose |
+| --- | --- |
+| `app.py` | Small, stable Streamlit launch entry point. |
+| `paperqa_ui/` | Active chat, configuration, Zotero intake, provenance, indexing and compatibility fixes. |
+| `tools/` | Commands to refresh Zotero, index PDFs, check setup, import legacy metadata and publish coordinator progress. |
+| `papers_dashboard/` | Separate metadata dashboard and its existing SQLite database. |
+| `tests/` | Offline regression tests with synthetic sources and blocked model/network calls. |
+| `docs/` | Plan, technical history, cleanup guide and [file map](docs/PROJECT_STRUCTURE.md). |
+| `legacy/` | Preserved old scripts, exports, backups and notebook material. |
+| `data/` | Ignored local corpora, indexes, logs and generated reports. |
+
+The root `progress.json` stays in place for coordinator collection. `.env` and the existing virtual environment remain local. Historical audit notes refer to the layout at the time of the audit; the file map identifies current locations.
+
 Run these PowerShell commands from the project root using the existing Python 3.13 environment:
 
 ```powershell
@@ -36,7 +49,9 @@ This checks resolved paths, prepared source/corpus hashes and compressed cache r
 
 On 25 December 2026, the configured `PAPERS_PATH` was verified to contain **117 PDFs** and match the prepared registry. No path change was necessary. The reported manifest error was a Windows text-encoding issue, and the reported home-directory cache had an empty `files.zip`; neither error establishes an API authentication problem.
 
-The app applies version-checked fixes for PaperQA 5.21.0 in `paperqa_compat.py`: explicit UTF-8 CSV reading that stops on manifest errors, atomic cache-map saving, and correct handling of a loaded-but-empty map when the last old document is removed. These are repository code, not edits to the virtual environment; review them when upgrading PaperQA. Use `-X utf8` in the launch command for the rest of the Python process as well. Setting `PYTHONUTF8` inside `.env` after Python starts cannot enable interpreter UTF-8 mode.
+The app applies version-checked fixes in `paperqa_ui/compatibility.py` for PaperQA 5.21.0 and in `paperqa_ui/embedding_compat.py` for LiteLLM 1.71.2. These cover UTF-8 manifests, atomic cache saves, loaded-empty maps and cancellation during an embedding executor handoff. These are repository code, not edits to the virtual environment; review them when upgrading those dependencies. Use `-X utf8` in the launch command for the rest of the Python process as well. Setting `PYTHONUTF8` inside `.env` after Python starts cannot enable interpreter UTF-8 mode.
+
+Python warnings and application failures are retained in the rotating local `data/logs/runtime.log`. The reported unawaited embedding coroutine was reproduced offline by cancelling LiteLLM while its worker returned an unstarted coroutine; the fix closes that orphan without starting a cancelled provider request. Other dependency deprecation notices may remain. Saved logs can identify them; the agent does not automatically receive everything printed in your existing terminal.
 
 Chat now defaults to the project-local cache above, preserving the old `~/.pqa/indexes` cache. Stop the old Streamlit process with **Ctrl+C**, relaunch with the command above, select **fast** for an initial check, and submit one focused question about your corpus. The first question may index the entire corpus and incur model/embedding charges. A successful local setup check does not verify paid API access or answer quality.
 
@@ -53,16 +68,16 @@ Use `.\.venv\Scripts\python.exe` in place of `.\venv\Scripts\python.exe` in the 
 
 **Legacy metadata import**
 
-The loader's default input is `metadata_trimmed.json`; its default target is `papers_dashboard/asr_papers.db`. These defaults are independent of the current working directory. Preview first:
+The loader's default input is `legacy/data/metadata_trimmed.json`; its default target is `papers_dashboard/asr_papers.db`. These defaults are independent of the current working directory. Preview first:
 
 ```powershell
-.\venv\Scripts\python.exe load_json_to_sqlite.py --dry-run
+.\venv\Scripts\python.exe tools/import_metadata.py --dry-run
 ```
 
 A dry run imports into an in-memory copy and leaves the target file untouched. To append new records after reviewing the preview, back up the target database and run:
 
 ```powershell
-.\venv\Scripts\python.exe load_json_to_sqlite.py
+.\venv\Scripts\python.exe tools/import_metadata.py
 ```
 
 The loader reports actual inserted and skipped counts. It skips records whose stored fields match after normalization, including records without DOIs. Conflicting metadata or ambiguous matches abort the paper changes in that import. Explicit `--input` and `--database` paths are also supported.
@@ -85,15 +100,35 @@ The default is a dry run. The report writes private JSON and a readable [duplica
 .\venv\Scripts\python.exe -X utf8 -m streamlit run app.py
 ```
 
-Chat defaults to **Core Research** once its catalog is published. Choose **Related Research** or **Existing PDF folder** in the Library scope selector. Scope controls the corpus before retrieval; switching it clears displayed chat history. Each prepared collection has a separate index and is first indexed when queried, so Related Research can be prepared without paying to index it immediately. Overlapping PDFs in different scopes can incur initial processing in each scope; cross-scope embedding reuse is not implemented. Existing `.env` paths, CSV outputs, old indexes and original attachments are preserved.
+The default refresh combines both collections into **Core + Related Research**, with one corpus and one index per parser/embedding configuration. Byte-identical PDFs are included once across the union; all item/attachment identities and original collection membership remain available. On 25 December 2026 this contained **366 records and 277 unique local PDFs**. Search covers both collections; a Core-only retrieval filter is not currently offered for this shared index. Broader results can affect relevance; performance has not been benchmarked.
 
-`--collection "Core Research"` refreshes just Core; repeat `--collection` for other scopes. `--list-collections` shows keys; use a key when names are ambiguous. This is a personal-library workflow, with no background sync. Snapshot reads check pagination, server identity and library version; retry if the library changes during a read. No bibliography or file is written back to Zotero. No discovery search or schedule is enabled.
+The old separate corpora/indexes are preserved, and compatible cached documents can seed the shared index without model calls. The migration reused 120 documents for the user's `fast` configuration, leaving 157 pending. Reuse requires matching content, citation/identity metadata and parser/embedding configuration; some same-byte files need reprocessing when their supplied metadata/identity changes. Existing `.env` paths and original attachments are preserved. **Existing PDF folder** remains selectable as a legacy workflow.
 
-Exact PDF bytes are copied once per collection, with every matching Zotero identity retained. URL-only PDF links, missing files and records with no available PDF are reported separately; a web link is not a local PDF. Duplicate evidence is grouped by DOI, identical bytes or normalized title and includes item types and PDF availability. Groups overlap and are **review candidates**, not automatic merge instructions. Shared-PDF evidence cards offer matching item links without choosing a parent automatically.
+Repeat `--collection` to choose which collections form the combined corpus; omitting it selects Core and Related. `--separate` explicitly opts back into separate scopes and their separate indexing costs. `--list-collections` shows keys; use a key when names are ambiguous. This is a personal-library workflow, with no background sync. Snapshot reads check pagination, server identity and library version; retry if the library changes during a read. No bibliography or file is written back to Zotero. No discovery search or schedule is enabled.
+
+Exact PDF bytes are copied once per prepared corpus, with every matching Zotero identity retained. URL-only PDF links, missing files and records with no available PDF are reported separately; a web link is not a local PDF. Duplicate evidence is grouped by DOI, identical bytes or normalized title and includes item types and PDF availability. Groups overlap and are **review candidates**, not automatic merge instructions. Shared-PDF evidence cards offer matching item links without choosing a parent automatically.
 
 Managed filenames encode content and the metadata supplied to PaperQA. An unchanged PDF with unchanged citation metadata keeps its filename and index entry. Edits replace only affected files; removed entries are removed from retrieval. Offline tests exercise the real pinned index with unchanged, metadata-edited, content-edited and replaced attachment cases. Registry fingerprints remain snapshot provenance rather than forcing a fresh index for every refresh. The initial managed indexes are separate from the legacy snapshot indexes; changing parser/embedding settings also selects a different index.
 
-Refresh/query locks prevent overlapping writes. An interrupted refresh leaves `.refresh-incomplete` and blocks questions until a complete retry succeeds. If a process crashes and leaves `.corpus.lock`, stop that process before removing only that lock and retrying. Do not edit the managed `data/zotero/KEY/papers` folders by hand. The setup checker verifies both legacy and prepared collection hashes. Available-PDF counts do not guarantee successful parsing of scanned or otherwise difficult PDFs.
+Refresh/query/index locks prevent overlapping writes. An interrupted refresh leaves `.refresh-incomplete` and blocks questions until a complete retry succeeds. If a process crashes and leaves `.corpus.lock`, stop that process before removing only that lock and retrying. Do not edit the managed `data/zotero/KEY/papers` folders by hand. The setup checker verifies both legacy and prepared collection hashes. Available-PDF counts do not guarantee successful parsing of scanned or otherwise difficult PDFs.
+
+**Batch indexing separately from questions**
+
+Refresh Zotero first, then inspect or process the pending PDFs. Match the preset you will select in chat:
+
+```powershell
+# No model calls: show indexed, pending, failed and stale counts.
+.\venv\Scripts\python.exe -X utf8 tools/index_papers.py --preset fast
+
+# Process pending PDFs without generating an answer; API charges can apply.
+.\venv\Scripts\python.exe -X utf8 tools/index_papers.py --preset fast --build
+```
+
+No `--build` means preview only. `--retry-failed --build` explicitly retries failed PDFs. `--reuse-only` migrates compatible archived-scope cache objects without model calls. `--scope legacy` selects the old `.env` corpus. Batch receipts are saved beside the index as `batch-report.json`; embedding/indexing costs are separate from the chat's answer cost display.
+
+Chat also has an **Index pending PDFs** button. Uncheck **Index new PDFs when asking** to require a complete prepared index before making a paid question request. Otherwise the previous behavior remains: a query can index pending files automatically. New Zotero additions are only visible after running the refresh command; chat does not watch Zotero continuously. Refreshing alone does not call a model. Repeated questions reuse successfully indexed, unchanged PDFs; query embeddings and evidence/answer generation can still incur charges.
+
+Changing preset can select a different index when its chunking or embedding settings differ. Citation/identity changes can replace the affected document's entry, and failed or corrupted caches require repair. Thus “index once” means once per unchanged document/metadata/configuration, not an unconditional lifetime promise.
 
 **Duplicate cleanup in Zotero**
 
@@ -107,7 +142,7 @@ Prepare sources from this project's personal-library export:
 .\venv\Scripts\python.exe -X utf8 tools/prepare_zotero.py --library-type user --library-id personal
 ```
 
-This reads `zotero.csv`, its referenced PDF attachments, and the configured corpus. It writes the ignored `data/zotero_sources.json` and its paired manifest; source files and Zotero are read-only. `personal` is an explicit local namespace, not a Zotero account ID. For group exports, supply `--library-type group --library-id GROUP_ID` instead. `--csv`, `--papers`, and `--output` can select other inputs; the default output follows `ZOTERO_SOURCES_PATH` if configured.
+This reads `legacy/data/zotero.csv`, its referenced PDF attachments, and the configured corpus. It writes the ignored `data/zotero_sources.json` and its paired manifest; source files and Zotero are read-only. `personal` is an explicit local namespace, not a Zotero account ID. For group exports, supply `--library-type group --library-id GROUP_ID` instead. `--csv`, `--papers`, and `--output` can select other inputs; the default output follows `ZOTERO_SOURCES_PATH` if configured.
 
 Item keys come from the export. Stored attachment keys come from Zotero's `storage/KEY/filename` layout; linked files without such a key get an item link without a guessed attachment link. Corpus files are matched by SHA-256 content, preserving duplicate titles and flagging ambiguous matches.
 

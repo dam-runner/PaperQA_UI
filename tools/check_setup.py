@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from dotenv import dotenv_values, load_dotenv
-from zotero_sources import SourceRegistry
+from paperqa_ui.sources import SourceRegistry
 
 
 def configured_path(name, default):

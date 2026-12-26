@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
-from load_json_to_sqlite import import_metadata
+from paperqa_ui.legacy_import import import_metadata
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,7 +151,7 @@ class AppTests(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("paperqa"), "Install PaperQA for citation rendering")
     def test_collection_scope_is_applied_before_query_and_core_is_default(self):
-        from zotero_local import catalog_records, make_registry, publish_collection
+        from paperqa_ui.zotero import catalog_records, make_registry, publish_collection
         source = self.root / "original.pdf"
         source.write_bytes(b"%PDF-1.4 Synthetic evidence")
         client = SimpleNamespace(attachment_path=lambda key: source)
@@ -182,11 +182,17 @@ class AppTests(unittest.TestCase):
             app.button[0].click().run()
             self.assert_healthy(app)
             self.assertEqual(str(ask.call_args.kwargs["settings"].agent.index.paper_directory), profiles["COLL0002"]["papers_directory"])
+            app.sidebar.checkbox[0].uncheck().run()
+            app.text_input[0].input("This needs a prepared index")
+            app.button[0].click().run()
+            self.assert_healthy(app)
+            self.assertEqual(ask.call_count, 2)
+            self.assertTrue(any("Index needs attention" in element.value for element in app.markdown))
 
     @unittest.skipUnless(importlib.util.find_spec("paperqa"), "Install PaperQA for citation rendering")
     def test_chat_renders_verified_attachment_links_and_separates_summary(self):
         import csv
-        from zotero_sources import prepare_sources
+        from paperqa_ui.sources import prepare_sources
         source = self.root / "storage/ATT00001/paper.pdf"
         source.parent.mkdir(parents=True)
         source.write_bytes(b"%PDF-1.4 Synthetic test attachment")

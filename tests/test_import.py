@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from load_json_to_sqlite import import_metadata
+from paperqa_ui.legacy_import import import_metadata
 
 
 class ImportTests(unittest.TestCase):

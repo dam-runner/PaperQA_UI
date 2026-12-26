@@ -1,5 +1,6 @@
 Be concise and direct. Keep changes focused; preserve user edits and source data.
 
+- Active code is in `paperqa_ui/`; commands are in `tools/`; archived scripts/exports are in `legacy/`. Keep root launch entry points and the dashboard database paths stable. See `docs/PROJECT_STRUCTURE.md`.
 - Use the existing `venv` and pinned dependencies. Run `python -X utf8 -m unittest discover -s tests -v` with its interpreter. Keep model calls out of offline tests.
 - Zotero is the bibliographic source of truth. Preserve library/item/attachment identity; verify file matches by content. Do not silently guess citations or merge ambiguous records.
 - Maintain one root `progress.json` under hub contract 2.0. Project: `paperqa-ui`; designated writer: `paperqa-ui-coordinator`. Reuse these IDs. Give each working run a unique `run_id`.

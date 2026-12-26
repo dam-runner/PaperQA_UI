@@ -8,13 +8,13 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from dotenv import load_dotenv
-from zotero_sources import prepare_sources
+from paperqa_ui.sources import prepare_sources
 
 
 def main():
     load_dotenv(ROOT / ".env")
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--csv", type=Path, default=ROOT / "zotero.csv")
+    parser.add_argument("--csv", type=Path, default=ROOT / "legacy/data/zotero.csv")
     parser.add_argument("--papers", type=Path, default=Path(os.path.expandvars(os.getenv("PAPERS_PATH", "papers/"))).expanduser())
     parser.add_argument("--output", type=Path, default=ROOT / Path(os.getenv("ZOTERO_SOURCES_PATH", "data/zotero_sources.json")).expanduser())
     parser.add_argument("--library-type", choices=["user", "group"], required=True)

@@ -1,6 +1,6 @@
 **Zotero cleanup — 25 December 2026**
 
-The read-only review is [data/zotero/preview.md](../data/zotero/preview.md). It covers Core Research and Related Research, including descendants. The same candidate can appear under multiple evidence groups; do not treat group totals as a count of duplicates to delete. No Zotero records or originals were changed by the importer.
+The read-only review is [data/zotero/preview.md](../data/zotero/preview.md). It covers Core Research, Related Research and their combined corpus, including descendants. The same candidate can appear under multiple evidence groups; do not treat group totals as a count of duplicates to delete. No Zotero records or originals were changed by the importer. Indexing now deduplicates identical PDF bytes across the combined corpus, so merging records is optional for avoiding repeated PDF processing.
 
 Current observations: Zotero **10.0.10** is running. Core has 170 records, 145 unique locally available PDFs, 65 URL-only PDF links and one unavailable stored PDF. Related has 201 records, 147 unique locally available PDFs, 47 URL-only PDF links and no unavailable stored PDFs. Some records lack any available PDF; URL-only links can also coexist with actual PDF copies under the same parent. The report links to the affected records/attachments.
 
@@ -32,4 +32,4 @@ After cleanup, close chat and rerun:
 .\venv\Scripts\python.exe -X utf8 tools/refresh_zotero.py --apply --report data/zotero/preview.json
 ```
 
-The importer reconciles surviving item/attachment identities and reuses unaffected indexed PDFs. First indexing of a new collection still incurs model/embedding costs. Discovery searches and automatic Zotero additions are separate future work requiring the owner's search queries.
+The importer reconciles surviving item/attachment identities and reuses unaffected indexed PDFs. It now prepares one shared Core + Related corpus by default. `tools/index_papers.py --preset fast --build` processes pending files separately from questions; select the same preset in chat. First indexing of uncached PDFs still incurs model/embedding costs. Discovery searches and automatic Zotero additions are separate future work requiring the owner's search queries.
