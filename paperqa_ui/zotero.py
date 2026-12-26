@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import build_opener, HTTPRedirectHandler, ProxyHandler, url2pathname
 
-from zotero_sources import (
+from paperqa_ui.sources import (
     ZOTERO_KEY, atomic_write, corpus_lock, manifest_record, materialized_name, sha256_file,
 )
 

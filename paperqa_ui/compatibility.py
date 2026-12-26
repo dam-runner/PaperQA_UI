@@ -13,16 +13,19 @@ import zlib
 
 import anyio
 
-from zotero_sources import atomic_write
+from paperqa_ui.sources import atomic_write
 
 
 def install_paperqa_fixes():
     from paperqa.agents import search
+    from paperqa_ui.embedding_compat import install_embedding_fix
+
+    install_embedding_fix()
 
     if getattr(search, "_paperqa_ui_fixes", False):
         return
     if version("paper-qa") != "5.21.0":
-        raise RuntimeError("Review paperqa_compat.py before using a different PaperQA version.")
+        raise RuntimeError("Review paperqa_ui/compatibility.py before using a different PaperQA version.")
 
     original_manifest = search.maybe_get_manifest
     original_index_files = search.SearchIndex.index_files.fget
